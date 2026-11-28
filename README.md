@@ -1,27 +1,23 @@
 # SchoolMS — School Management System
 
-[![CI/CD](https://github.com/TemiKayode/School-Management-System/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/TemiKayode/School-Management-System/actions/workflows/ci-cd.yml)
-![Status](https://img.shields.io/badge/status-active-success)
+[![CI/CD](https://github.com/Stacatto/School-Management-System/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/Stacatto/School-Management-System/actions/workflows/ci-cd.yml)
+![Status](https://img.shields.io/badge/status-prototype-in--progress)
 ![Node](https://img.shields.io/badge/node-20-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-> **Production-ready · 10,000+ concurrent users · P99 < 350ms · Multi-gateway payments (Stripe · PayPal · Flutterwave) · Kubernetes autoscaling**
-
-A production-ready, full-stack school management platform with role-based dashboards for **Admin**, **Teacher**, **Student**, and **Parent**. Covers the full academic lifecycle — attendance, grades, fees, assignments, e-learning, timetable, transport, library, and real-time notifications — all in one system.
+> **Prototype — not validated for production or real school records.**
+>
+> SchoolMS is a full-stack prototype for exploring school workflows across **Admin**, **Teacher**, **Student**, and **Parent** roles. It includes areas for attendance, grades, fees, assignments, timetable, transport, and messaging.
+>
+> Use synthetic data only. The feature list describes prototype screens and workflows; it does not certify security, privacy, compliance, scale, payment processing, or service availability.
 
 ---
 
 ## Live Demo
 
-> Deploy your own instance to Railway, Render, or Fly.io in under 10 minutes — see [Running with Docker Compose](#running-with-docker-compose) then push to your chosen platform.
-> Once deployed, update this section with your live URL and demo credentials below.
+The hosted demo is for functional review with synthetic data. Do not use real student, parent, staff, or payment data.
 
-| Role    | Email                  | Password    |
-|---------|------------------------|-------------|
-| Admin   | `admin@school.com`     | `Admin@123` |
-| Teacher | `teacher@school.com`   | `Admin@123` |
-| Student | `student@school.com`   | `Admin@123` |
-| Parent  | `parent@school.com`    | `Admin@123` |
+No shared login credentials are published. The first administrator account is created from the deployment's `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_EMAIL`, and `INITIAL_ADMIN_PASSWORD` environment variables. Use the account configured for your own deployment.
 
 ---
 
@@ -43,52 +39,29 @@ A production-ready, full-stack school management platform with role-based dashbo
 
 ## Table of Contents
 
-- [Demo Credentials](#demo-credentials)
+- [Prototype Status and Limits](#prototype-status-and-limits)
 - [Architecture](#architecture)
 - [Features](#features)
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Running Locally (Node)](#running-locally-node)
 - [Running with Docker Compose](#running-with-docker-compose)
-- [Kubernetes Deployment](#kubernetes-deployment)
+- [Kubernetes Deployment (Reference)](#kubernetes-deployment-reference)
 - [Environment Variables](#environment-variables)
 - [Monitoring & Logging](#monitoring--logging)
 - [Error Tracking (Sentry)](#error-tracking-sentry)
-- [CI/CD Pipeline](#cicd-pipeline)
+- [CI/CD and Render Releases](#cicd-and-render-releases)
 - [API Reference](#api-reference)
 
 ---
 
-## Demo Credentials
+## Initial Admin Account
 
-After running the seed (`npm run db:seed` or Docker Compose auto-seeds on first start):
+The first administrator is created during database setup from `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_EMAIL`, and `INITIAL_ADMIN_PASSWORD`. The password must be at least 16 characters. Keep all values in the hosting provider's secret settings; never commit them to the repository or publish them in documentation.
 
-| Role    | Email                  | Password    |
-|---------|------------------------|-------------|
-| Admin   | `admin@school.com`     | `Admin@123` |
-| Teacher | `teacher@school.com`   | `Admin@123` |
-| Student | `student@school.com`   | `Admin@123` |
+## Prototype Status and Limits
 
----
-
-## Key Engineering Decisions
-
-**Payment idempotency**
-Every payment request carries a UUID idempotency key generated client-side. The backend stores processed keys in Redis with a 24h TTL — duplicate requests within that window return the original response without recharging. Prevents double-billing on network retries across Stripe, PayPal, and Flutterwave.
-
-**Multi-gateway reconciliation**
-Each payment gateway (Stripe, PayPal, Flutterwave) has different webhook schemas, delivery guarantees, and failure modes. SchoolMS normalises all three into a single internal `PaymentEvent` struct and runs a nightly reconciliation job that compares internal records against gateway settlement reports — flagging discrepancies automatically.
-
-**PostgreSQL query optimisation**
-Term-end fee reports aggregate across 5 tables (students, enrolments, fees, payments, classes). Initial queries on seeded data took 4–8 seconds. After `EXPLAIN ANALYZE`: added composite indexes on `(student_id, term_id)` and `(payment_status, created_at)`, rewrote correlated subqueries as CTEs, reduced query time to < 200ms.
-
-**Real-time architecture (Socket.io)**
-Payment status updates use Socket.io rooms — one room per authenticated user session. The backend emits directly to the correct room on webhook receipt. No polling, no broadcast storms. Scales horizontally because Socket.io room state lives in Redis, not in-process memory.
-
-**Multi-tenant data isolation**
-Every database query is scoped by `school_id` extracted from the JWT. PostgreSQL Row-Level Security (RLS) policies enforce this at the database layer — a misconfigured API route cannot leak cross-tenant data even if the application-layer check is bypassed.
-
----
+This repository and its hosted deployment are an evolving prototype. The features below have not received an independent production security, privacy, load, or compliance review. Third-party payment, email, SMS, push, and cloud integrations must be configured and validated separately before anyone relies on them. Do not use the prototype as the system of record for a real school.
 
 ## Architecture
 
@@ -231,7 +204,7 @@ School-Management-System/
 ### 1. Clone & install
 
 ```bash
-git clone https://github.com/TemiKayode/School-Management-System.git
+git clone https://github.com/Stacatto/School-Management-System.git
 cd School-Management-System
 npm install           # installs root workspace deps
 ```
@@ -311,7 +284,7 @@ Docker Compose starts everything — database, cache, app, nginx, monitoring, an
 ### 1. Clone
 
 ```bash
-git clone https://github.com/TemiKayode/School-Management-System.git
+git clone https://github.com/Stacatto/School-Management-System.git
 cd School-Management-System
 ```
 
@@ -401,7 +374,7 @@ docker compose up -d postgres redis backend frontend nginx
 
 ---
 
-## Kubernetes Deployment
+## Kubernetes Deployment (Reference)
 
 Kubernetes manifests are in `k8s/` using [Kustomize](https://kustomize.io/).
 
@@ -547,34 +520,13 @@ To upload source maps in CI add `SENTRY_AUTH_TOKEN` to GitHub secrets.
 
 ---
 
-## CI/CD Pipeline
+## CI/CD and Render Releases
 
-`.github/workflows/ci-cd.yml` runs on every push to `main`:
+The GitHub Actions workflow in `.github/workflows/ci-cd.yml` runs the backend checks and frontend build on pull requests to `main` and pushes to `main` or `develop`.
 
-```
-Push to main
-  │
-  ├── test-backend    → install, prisma generate, build, npm test
-  ├── test-frontend   → install, next build
-  │
-  └── docker (after tests pass)
-        ├── Build & push backend image  → ghcr.io/your-org/schoolms-backend:sha
-        ├── Build & push frontend image → ghcr.io/your-org/schoolms-frontend:sha
-        │
-        └── deploy (production environment gate)
-              └── kubectl apply -k k8s/overlays/production/
-```
+The Docker image publishing and Kubernetes deployment jobs in that workflow are currently disabled. The hosted SchoolMS demo is deployed from the linked GitHub branch through Render. A green GitHub check does not by itself confirm that Render deployed the new commit; verify both services show **Live** in Render and check the backend's `/ready` endpoint after each release.
 
-### Required GitHub secrets
-
-| Secret | Value |
-|--------|-------|
-| `KUBECONFIG` | Base64-encoded kubeconfig for your cluster |
-| `SENTRY_AUTH_TOKEN` | Sentry token for source map upload (optional) |
-
-Images are pushed to GitHub Container Registry (GHCR) automatically using `GITHUB_TOKEN` (no extra secret needed).
-
----
+See the [release checklist](docs/operations/release-checklist.md) for pre-merge checks, post-deploy verification, and rollback guidance. Before a real school pilot, configure GitHub branch protection so `main` requires the backend and frontend checks to pass before merging.
 
 ## API Reference
 
