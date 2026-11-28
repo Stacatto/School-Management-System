@@ -204,7 +204,7 @@ School-Management-System/
 ### 1. Clone & install
 
 ```bash
-git clone https://github.com/TemiKayode/School-Management-System.git
+git clone https://github.com/Stacatto/School-Management-System.git
 cd School-Management-System
 npm install           # installs root workspace deps
 ```
@@ -284,7 +284,7 @@ Docker Compose starts everything — database, cache, app, nginx, monitoring, an
 ### 1. Clone
 
 ```bash
-git clone https://github.com/TemiKayode/School-Management-System.git
+git clone https://github.com/Stacatto/School-Management-System.git
 cd School-Management-System
 ```
 
