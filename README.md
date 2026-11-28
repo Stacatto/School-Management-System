@@ -1,6 +1,6 @@
 # SchoolMS — School Management System
 
-[![CI/CD](https://github.com/Stacatto/School-Management-System/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/TemiKayode/School-Management-System/actions/workflows/ci-cd.yml)
+[![CI/CD](https://github.com/Stacatto/School-Management-System/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/Stacatto/School-Management-System/actions/workflows/ci-cd.yml)
 ![Status](https://img.shields.io/badge/status-prototype-in--progress)
 ![Node](https://img.shields.io/badge/node-20-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -20,7 +20,7 @@ The hosted demo is for functional review with synthetic data. Do not use real st
 No shared login credentials are published. The first administrator account is created from the deployment's `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_EMAIL`, and `INITIAL_ADMIN_PASSWORD` environment variables. Use the account configured for your own deployment.
 
 ---
-  
+
 ## Screenshots
 
 ### Login Page
@@ -50,7 +50,7 @@ No shared login credentials are published. The first administrator account is cr
 - [Environment Variables](#environment-variables)
 - [Monitoring & Logging](#monitoring--logging)
 - [Error Tracking (Sentry)](#error-tracking-sentry)
-- [CI/CD Pipeline](#cicd-pipeline)
+- [CI/CD and Render Releases](#cicd-and-render-releases)
 - [API Reference](#api-reference)
 
 ---
