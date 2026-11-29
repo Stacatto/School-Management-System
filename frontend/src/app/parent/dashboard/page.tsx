@@ -160,7 +160,11 @@ function ChildCard({ childId, isExpanded, onToggle }: {
           </div>
 
           {/* Fees */}
-          <div className={`rounded-xl p-3 ${pendingFees === 0 ? 'bg-green-50' : 'bg-orange-50'}`}>
+          <a
+            href={`/parent/children/${childId}/fees`}
+            aria-label={`View fee details for ${child.user?.name || 'this child'}`}
+            className={`block rounded-xl p-3 transition-shadow hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${pendingFees === 0 ? 'bg-green-50' : 'bg-orange-50'}`}
+          >
             <div className="flex items-center justify-between mb-1">
               <DollarSign className={`w-3.5 h-3.5 ${pendingFees === 0 ? 'text-green-500' : 'text-orange-500'}`} />
               {pendingFees === 0
@@ -170,8 +174,8 @@ function ChildCard({ childId, isExpanded, onToggle }: {
             <p className={`text-xs font-extrabold leading-none tabular-nums ${pendingFees === 0 ? 'text-green-700' : 'text-orange-700'}`}>
               {pendingFees === 0 ? 'Paid' : formatCurrency(pendingFees)}
             </p>
-            <p className="text-2xs text-gray-500 mt-0.5">Fees</p>
-          </div>
+            <p className="mt-0.5 text-2xs text-gray-500">Fees · View details</p>
+          </a>
         </div>
 
         {/* Health score explanation */}
