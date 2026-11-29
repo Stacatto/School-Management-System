@@ -2,7 +2,8 @@ import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../../middleware/auth';
 import prisma from '../../config/database';
 import { sendSuccess, sendPaginated, sendError } from '../../utils/apiResponse';
-import { withCache, invalidate, invalidatePattern } from '../../utils/cache';
+import { invalidate, invalidatePattern } from '../../utils/cache';
+import { canReadClass } from './class.access';
 
 export async function list(req: AuthRequest, res: Response, next: NextFunction) {
   try {
@@ -19,19 +20,19 @@ export async function list(req: AuthRequest, res: Response, next: NextFunction) 
       const students = await prisma.student.findMany({ where: { guardians: { some: { parentUserId: req.user!.id } } }, select: { classId: true } });
       const classIds = [...new Set(students.map(student => student.classId).filter((id): id is string => Boolean(id)))];
       where.id = { in: classIds };
+    } else if (req.user!.role !== 'ADMIN') {
+      where.id = '__no_class__';
     }
-    const result = await withCache(`classes:list:${req.user!.id}:${page}:${limit}`, 300, async () => {
-      const [classes, total] = await Promise.all([
-        prisma.class.findMany({
-          skip: (page - 1) * limit, take: limit,
-          where,
-          include: { teacher: { include: { user: { select: { name: true } } } }, subjects: { orderBy: { name: 'asc' } }, _count: { select: { students: true, timetable: true } } },
-        }),
-        prisma.class.count({ where }),
-      ]);
-      return { classes, total };
-    });
-    return sendPaginated(res, result.classes, result.total, page, limit);
+    res.set('Cache-Control', 'private, no-store');
+    const [classes, total] = await Promise.all([
+      prisma.class.findMany({
+        skip: (page - 1) * limit, take: limit,
+        where,
+        include: { teacher: { include: { user: { select: { name: true } } } }, subjects: { orderBy: { name: 'asc' } }, _count: { select: { students: true, timetable: true } } },
+      }),
+      prisma.class.count({ where }),
+    ]);
+    return sendPaginated(res, classes, total, page, limit);
   } catch (err) { next(err); }
 }
 
@@ -68,12 +69,17 @@ export async function create(req: AuthRequest, res: Response, next: NextFunction
 
 export async function getOne(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const cls = await withCache(`classes:${req.params.id}`, 300, () =>
-      prisma.class.findUnique({
-        where: { id: req.params.id },
-        include: { teacher: true, subjects: true, _count: { select: { students: true } } },
-      })
-    );
+    res.set('Cache-Control', 'private, no-store');
+    if (!(await canReadClass(req.user!.id, req.user!.role, req.params.id))) return sendError(res, 'No Class found', 404);
+    const cls = await prisma.class.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true, name: true, grade: true, section: true, academicYear: true, teacherId: true,
+        teacher: { select: { id: true, user: { select: { name: true } } } },
+        subjects: { select: { id: true, name: true, code: true, credits: true }, orderBy: { name: 'asc' } },
+        _count: { select: { students: true } },
+      },
+    });
     if (!cls) return sendError(res, 'No Class found', 404);
     return sendSuccess(res, cls);
   } catch (err) { next(err); }
@@ -122,10 +128,11 @@ export async function remove(req: AuthRequest, res: Response, next: NextFunction
 
 export async function listMy(req: AuthRequest, res: Response, next: NextFunction) {
   try {
+    res.set('Cache-Control', 'private, no-store');
     const teacher = await prisma.teacher.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
     if (!teacher) return sendSuccess(res, []);
     const classes = await prisma.class.findMany({
-      where: { teacherId: teacher.id },
+      where: { OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] },
       include: { subjects: { orderBy: { name: 'asc' } }, _count: { select: { students: true, timetable: true } } },
     });
     return sendSuccess(res, classes);
@@ -134,6 +141,7 @@ export async function listMy(req: AuthRequest, res: Response, next: NextFunction
 
 export async function getStudents(req: AuthRequest, res: Response, next: NextFunction) {
   try {
+    res.set('Cache-Control', 'private, no-store');
     const cls = await prisma.class.findUnique({ where: { id: req.params.id }, select: { id: true, teacherId: true } });
     if (!cls) return sendError(res, 'Class not found', 404);
     if (req.user!.role === 'STUDENT') {
@@ -147,13 +155,11 @@ export async function getStudents(req: AuthRequest, res: Response, next: NextFun
       const teaches = teacher && (cls.teacherId === teacher.id || Boolean(await prisma.timetableSlot.findFirst({ where: { classId: cls.id, teacherId: teacher.id }, select: { id: true } })));
       if (!teaches) return sendError(res, 'Class not found', 404);
     } else if (req.user!.role !== 'ADMIN') return sendError(res, 'Class not found', 404);
-    const students = await withCache(`classes:${req.params.id}:students:${req.user!.id}`, 180, () =>
-      prisma.student.findMany({
-        where: { classId: req.params.id },
-        include: { user: { select: { name: true, email: true, avatar: true } } },
-        orderBy: { createdAt: 'asc' },
-      })
-    );
+    const students = await prisma.student.findMany({
+      where: { classId: req.params.id },
+      include: { user: { select: { name: true, email: true, avatar: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
     const roster = req.user!.role === 'ADMIN'
       ? students
       : students.map(student => ({
@@ -166,9 +172,16 @@ export async function getStudents(req: AuthRequest, res: Response, next: NextFun
 
 export async function getTimetable(req: AuthRequest, res: Response, next: NextFunction) {
   try {
+    res.set('Cache-Control', 'private, no-store');
+    if (!(await canReadClass(req.user!.id, req.user!.role, req.params.id))) return sendError(res, 'No Class found', 404);
     const timetable = await prisma.timetableSlot.findMany({
       where: { classId: req.params.id },
-      include: { subject: true, teacher: true },
+      select: {
+        id: true, classId: true, subjectId: true, teacherId: true, dayOfWeek: true,
+        startTime: true, endTime: true, room: true,
+        subject: { select: { id: true, name: true, code: true } },
+        teacher: { select: { id: true, user: { select: { name: true } } } },
+      },
       orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
     });
     return sendSuccess(res, timetable);
@@ -177,10 +190,13 @@ export async function getTimetable(req: AuthRequest, res: Response, next: NextFu
 
 export async function getSubjects(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const cls = await prisma.class.findUniqueOrThrow({
+    res.set('Cache-Control', 'private, no-store');
+    if (!(await canReadClass(req.user!.id, req.user!.role, req.params.id))) return sendError(res, 'No Class found', 404);
+    const cls = await prisma.class.findUnique({
       where: { id: req.params.id },
-      include: { subjects: true },
+      select: { subjects: { select: { id: true, name: true, code: true, credits: true }, orderBy: { name: 'asc' } } },
     });
+    if (!cls) return sendError(res, 'No Class found', 404);
     return sendSuccess(res, cls.subjects);
   } catch (err) { next(err); }
 }
