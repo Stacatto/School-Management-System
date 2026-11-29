@@ -19,12 +19,18 @@ async function getPayPalToken(): Promise<string> {
   return res.data.access_token;
 }
 
-export async function createPayPalOrder(amount: number, currency = 'USD', metadata: Record<string, string> = {}) {
+export async function createPayPalOrder(
+  amount: number,
+  currency = 'USD',
+  metadata: Record<string, string> = {},
+  urls?: { returnUrl: string; cancelUrl: string }
+) {
   const token = await getPayPalToken();
   const res = await axios.post(
     `${PP_BASE}/v2/checkout/orders`,
     {
       intent: 'CAPTURE',
+      ...(urls ? { application_context: { return_url: urls.returnUrl, cancel_url: urls.cancelUrl } } : {}),
       purchase_units: [{ amount: { currency_code: currency, value: amount.toFixed(2) }, custom_id: JSON.stringify(metadata) }],
     },
     { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } }
