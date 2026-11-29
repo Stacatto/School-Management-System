@@ -65,7 +65,9 @@ describe('exam reads are limited to authorized classes', () => {
   });
 
   it('allows a parent to read an exam only when its class is linked to their child', async () => {
-    db.exam.findUnique.mockResolvedValue({ id: 'exam-a', classId: 'class-a' });
+    db.exam.findUnique
+      .mockResolvedValueOnce({ id: 'exam-a', classId: 'class-a' })
+      .mockResolvedValueOnce({ id: 'exam-a', classId: 'class-a' });
     db.class.findFirst.mockResolvedValue({ id: 'class-a' });
 
     const res = await invoke(getOne, 'PARENT', 'parent-a', { id: 'exam-a' });
@@ -77,12 +79,13 @@ describe('exam reads are limited to authorized classes', () => {
   });
 
   it('hides an unrelated class exam from parents', async () => {
-    db.exam.findUnique.mockResolvedValue({ id: 'exam-b', classId: 'class-b' });
+    db.exam.findUnique.mockResolvedValueOnce({ id: 'exam-b', classId: 'class-b' });
     db.class.findFirst.mockResolvedValue(null);
 
     const res = await invoke(getOne, 'PARENT', 'parent-a', { id: 'exam-b' });
 
     expect(res.code).toBe(404);
     expect(res.body.message).toBe('Exam not found');
+    expect(db.exam.findUnique).toHaveBeenCalledTimes(1);
   });
 });
