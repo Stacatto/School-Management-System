@@ -3,29 +3,39 @@ import { AuthRequest } from '../../middleware/auth';
 import prisma from '../../config/database';
 import { sendSuccess, sendPaginated, sendError } from '../../utils/apiResponse';
 import { notifyUsers } from '../../utils/inAppNotifications';
+import { canReadClass, getReadableClassIds } from '../classes/class.access';
 
 export async function list(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 50;
+    const role = req.user!.role;
+    const requestedClassId = typeof req.query.classId === 'string' ? req.query.classId : '';
     const where: any = {};
-    let teacherClassIds: string[] | undefined;
-    if (req.user?.role === 'TEACHER') {
-      const teacher = await prisma.teacher.findUnique({ where: { userId: req.user.id }, select: { id: true } });
-      const classes = teacher ? await prisma.class.findMany({ where: { OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] }, select: { id: true } }) : [];
-      teacherClassIds = classes.map(cls => cls.id);
-      where.classId = { in: teacherClassIds };
-      if (req.query.classId && !teacherClassIds.includes(String(req.query.classId))) return sendError(res, 'You do not teach this class', 403);
-    }
-    if (req.query.classId) where.classId = req.query.classId;
-    if (req.query.subjectId) where.subjectId = req.query.subjectId;
     let studentId: string | undefined;
-    if (req.user?.role === 'STUDENT') {
-      const student = await prisma.student.findUnique({ where: { userId: req.user.id }, select: { id: true, classId: true } });
-      if (!student?.classId) return sendPaginated(res, [], 0, page, limit);
+
+    if (role === 'ADMIN') {
+      if (requestedClassId) where.classId = requestedClassId;
+    } else if (role === 'TEACHER') {
+      const teacher = await prisma.teacher.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
+      const classes = teacher ? await prisma.class.findMany({ where: { OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] }, select: { id: true } }) : [];
+      const classIds = classes.map(cls => cls.id);
+      if (requestedClassId && !classIds.includes(requestedClassId)) return sendError(res, 'You do not teach this class', 403);
+      where.classId = requestedClassId || { in: classIds };
+    } else if (role === 'STUDENT') {
+      const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { id: true, classId: true } });
+      if (!student?.classId || (requestedClassId && requestedClassId !== student.classId)) return sendPaginated(res, [], 0, page, limit);
       studentId = student.id;
       where.classId = student.classId;
+    } else if (role === 'PARENT') {
+      const classIds = await getReadableClassIds(req.user!.id, role);
+      if (!classIds.length || (requestedClassId && !classIds.includes(requestedClassId))) return sendPaginated(res, [], 0, page, limit);
+      where.classId = requestedClassId || { in: classIds };
+    } else {
+      return sendPaginated(res, [], 0, page, limit);
     }
+
+    if (req.query.subjectId) where.subjectId = req.query.subjectId;
 
     const [assignments, total] = await Promise.all([
       prisma.assignment.findMany({
@@ -67,8 +77,22 @@ export async function create(req: AuthRequest, res: Response, next: NextFunction
 
 export async function getOne(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const student = req.user!.role === 'STUDENT' ? await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { classId: true } }) : null;
-    const assignment = await prisma.assignment.findUniqueOrThrow({
+    const role = req.user!.role;
+    const reference = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { classId: true } });
+    if (!reference) return sendError(res, 'Assignment not found', 404);
+
+    if (role === 'STUDENT') {
+      const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { classId: true } });
+      if (!student?.classId || reference.classId !== student.classId) return sendError(res, 'Assignment not found', 404);
+    } else if (role === 'PARENT') {
+      if (!(await canReadClass(req.user!.id, role, reference.classId))) return sendError(res, 'Assignment not found', 404);
+    } else if (role === 'TEACHER') {
+      if (!(await canManageClass(req.user!.id, reference.classId))) return sendError(res, 'Assignment not found', 404);
+    } else if (role !== 'ADMIN') {
+      return sendError(res, 'Assignment not found', 404);
+    }
+
+    const assignment = await prisma.assignment.findUnique({
       where: { id: req.params.id },
       include: {
         subject: true,
@@ -76,8 +100,7 @@ export async function getOne(req: AuthRequest, res: Response, next: NextFunction
         _count: { select: { submissions: true } },
       },
     });
-    if (student && assignment.classId !== student.classId) return sendError(res, 'Assignment not found', 404);
-    if (req.user!.role === 'TEACHER' && !(await canManageClass(req.user!.id, assignment.classId))) return sendError(res, 'Assignment not found', 404);
+    if (!assignment) return sendError(res, 'Assignment not found', 404);
     return sendSuccess(res, assignment);
   } catch (err) { next(err); }
 }

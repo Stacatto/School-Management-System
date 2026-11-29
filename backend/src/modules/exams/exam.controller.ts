@@ -3,20 +3,28 @@ import { AuthRequest } from '../../middleware/auth';
 import prisma from '../../config/database';
 import { sendSuccess, sendPaginated, sendError } from '../../utils/apiResponse';
 import { notifyUsers } from '../../utils/inAppNotifications';
+import { canReadClass, getReadableClassIds } from '../classes/class.access';
 
 export async function list(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 20;
+    const role = req.user!.role;
     const where: any = {};
-    if (req.user!.role === 'STUDENT') {
+    if (role === 'STUDENT') {
       const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { classId: true } });
       if (!student?.classId) return sendPaginated(res, [], 0, page, limit);
       where.classId = student.classId;
-    } else if (req.user!.role === 'TEACHER') {
+    } else if (role === 'PARENT') {
+      const classIds = await getReadableClassIds(req.user!.id, role);
+      if (!classIds.length) return sendPaginated(res, [], 0, page, limit);
+      where.classId = { in: classIds };
+    } else if (role === 'TEACHER') {
       const teacher = await prisma.teacher.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
       const classes = teacher ? await prisma.class.findMany({ where: { OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] }, select: { id: true } }) : [];
       where.classId = { in: classes.map(cls => cls.id) };
+    } else if (role !== 'ADMIN') {
+      return sendPaginated(res, [], 0, page, limit);
     }
     const [exams, total] = await Promise.all([
       prisma.exam.findMany({
@@ -42,16 +50,29 @@ export async function create(req: AuthRequest, res: Response, next: NextFunction
 
 export async function getOne(req: AuthRequest, res: Response, next: NextFunction) {
   try {
+    const reference = await prisma.exam.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, classId: true },
+    });
+    if (!reference) return sendError(res, 'No Exam found', 404);
+
+    const role = req.user!.role;
+    if (role === 'STUDENT') {
+      const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { classId: true } });
+      if (!student?.classId || student.classId !== reference.classId) return sendError(res, 'Exam not found', 404);
+    } else if (role === 'PARENT') {
+      if (!(await canReadClass(req.user!.id, role, reference.classId))) return sendError(res, 'Exam not found', 404);
+    } else if (role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, reference.classId))) {
+      return sendError(res, 'Exam not found', 404);
+    } else if (role !== 'ADMIN' && role !== 'TEACHER') {
+      return sendError(res, 'Exam not found', 404);
+    }
+
     const exam = await prisma.exam.findUnique({
       where: { id: req.params.id },
       include: { subject: true, class: true },
     });
-    if (!exam) return sendError(res, 'No Exam found', 404);
-    if (req.user!.role === 'STUDENT') {
-      const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { classId: true } });
-      if (!student?.classId || student.classId !== exam.classId) return sendError(res, 'Exam not found', 404);
-    }
-    if (req.user!.role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, exam.classId))) return sendError(res, 'Exam not found', 404);
+    if (!exam) return sendError(res, 'Exam not found', 404);
     return sendSuccess(res, exam);
   } catch (err) { next(err); }
 }
