@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, CalendarDays, CheckCircle2, Clock, DollarSign, Receipt } from 'lucide-react';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
@@ -10,6 +11,7 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 
 type FeeAssignment = {
   id: string;
+  feeId: string;
   amount: number;
   amountPaid: number;
   dueDate?: string | null;
@@ -41,6 +43,32 @@ function getStatus(assignment: FeeAssignment) {
 
 export default function ParentChildFeesPage() {
   const { studentId } = useParams<{ studentId: string }>();
+  const [startingPaymentFor, setStartingPaymentFor] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  async function startOnlinePayment(assignment: FeeAssignment, provider: 'paypal' | 'flutterwave') {
+    const amount = getBalance(assignment);
+    if (!assignment.feeId || amount <= 0) return;
+    setStartingPaymentFor(assignment.id);
+    setPaymentError(null);
+    try {
+      const payload = { studentId, feeId: assignment.feeId, amount };
+      if (provider === 'paypal') {
+        const response = await api.post('/fees/payments/paypal/create', payload);
+        const approvalUrl = response.data.data?.approvalUrl;
+        if (!approvalUrl) throw new Error('PayPal did not return a checkout link.');
+        window.location.assign(approvalUrl);
+      } else {
+        const response = await api.post('/fees/payments/flutterwave/init', payload);
+        const paymentLink = response.data.data?.paymentLink;
+        if (!paymentLink) throw new Error('Flutterwave did not return a checkout link.');
+        window.location.assign(paymentLink);
+      }
+    } catch (error: any) {
+      setPaymentError(error?.response?.data?.message || error?.message || 'Could not start the payment. Please try again.');
+      setStartingPaymentFor(null);
+    }
+  }
 
   const { data: feeData, isLoading, isError, refetch } = useQuery({
     queryKey: ['parent-child-fees', studentId],
@@ -69,6 +97,8 @@ export default function ParentChildFeesPage() {
       allowedRoles={['PARENT', 'ADMIN']}
     >
       <div className="space-y-5">
+        <p className="text-xs text-gray-500">Online checkout is processed in USD by the selected payment provider. Your balance changes only after payment verification.</p>
+        {paymentError && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{paymentError}</p>}
         <Link href="/parent/dashboard" className="inline-flex items-center gap-2 text-sm font-medium text-violet-700 hover:text-violet-900">
           <ArrowLeft className="h-4 w-4" />
           Back to Parent Portal
@@ -131,6 +161,26 @@ export default function ParentChildFeesPage() {
                           <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${status.className}`}>
                             <StatusIcon className="h-3.5 w-3.5" />{status.label}
                           </span>
+                          {getBalance(assignment) > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                className="btn-secondary text-xs"
+                                disabled={startingPaymentFor === assignment.id}
+                                onClick={() => startOnlinePayment(assignment, 'paypal')}
+                              >
+                                {startingPaymentFor === assignment.id ? 'Opening…' : 'Pay with PayPal'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-primary text-xs"
+                                disabled={startingPaymentFor === assignment.id}
+                                onClick={() => startOnlinePayment(assignment, 'flutterwave')}
+                              >
+                                {startingPaymentFor === assignment.id ? 'Opening…' : 'Pay with Flutterwave'}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </article>
                     );

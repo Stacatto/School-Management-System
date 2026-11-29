@@ -300,15 +300,24 @@ export async function createPayPalOrder(req: AuthRequest, res: Response, next: N
     const payable = await getPayableAssignment(req, studentId, feeId, amount);
     if (!payable.ok) return sendError(res, payable.error, payable.status);
 
-    const order = await ppCreate(amount, 'USD', { studentId, feeId, feeAssignmentId: payable.assignment.id });
+    if (!process.env.FRONTEND_URL) return sendError(res, 'Payment checkout is not configured', 503);
+    const returnUrl = `${process.env.FRONTEND_URL}/fees/verify?provider=paypal&studentId=${encodeURIComponent(studentId)}`;
+    const cancelUrl = `${process.env.FRONTEND_URL}/parent/children/${encodeURIComponent(studentId)}/fees?payment=cancelled`;
+    const order = await ppCreate(
+      amount,
+      'USD',
+      { studentId, feeId, feeAssignmentId: payable.assignment.id },
+      { returnUrl, cancelUrl }
+    );
+    const approvalUrl = order.links?.find((l: any) => l.rel === 'approve')?.href;
+    if (!approvalUrl) return sendError(res, 'PayPal did not provide a checkout link', 502);
+
     await prisma.feePayment.create({
       data: {
         studentId, feeId, amount, method: 'PAYPAL', paypalOrderId: order.id,
         feeAssignmentId: payable.assignment.id, status: 'PENDING',
       },
     });
-
-    const approvalUrl = order.links.find((l: any) => l.rel === 'approve')?.href;
     return sendSuccess(res, { orderId: order.id, approvalUrl });
   } catch (err) { next(err); }
 }
@@ -355,11 +364,12 @@ export async function initFlutterwave(req: AuthRequest, res: Response, next: Nex
     });
     if (!payer) return sendError(res, 'Payment account not found', 404);
 
+    if (!process.env.FRONTEND_URL) return sendError(res, 'Payment checkout is not configured', 503);
     const txRef = `SMS-${uuidv4()}`;
     const currency = 'USD';
     const result = await initFlutterwavePayment({
       amount, currency, email: payer.email, name: payer.name, phone: payer.phone || undefined, txRef,
-      redirectUrl: `${process.env.FRONTEND_URL}/fees/verify?ref=${txRef}`,
+      redirectUrl: `${process.env.FRONTEND_URL}/fees/verify?provider=flutterwave&studentId=${encodeURIComponent(studentId)}`,
       meta: { studentId, feeId, feeAssignmentId: payable.assignment.id },
     });
 
@@ -376,7 +386,7 @@ export async function initFlutterwave(req: AuthRequest, res: Response, next: Nex
 
 export async function verifyFlutterwave(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const transactionId = req.query.transactionId;
+    const transactionId = req.query.transactionId ?? req.query.transaction_id;
     if (typeof transactionId !== 'string' || !transactionId) return sendError(res, 'Payment transaction is required', 400);
     const result = await verifyFlutterwavePayment(transactionId);
     if (result.status !== 'successful') return sendError(res, 'Payment not successful', 402);
