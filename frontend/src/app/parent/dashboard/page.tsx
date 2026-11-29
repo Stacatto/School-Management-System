@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { api } from '@/lib/api';
@@ -136,7 +137,11 @@ function ChildCard({ childId, isExpanded, onToggle }: {
         {/* ── 3 KPI tiles ── */}
         <div className="grid grid-cols-3 gap-2.5 mt-4">
           {/* Attendance */}
-          <div className={`rounded-xl p-3 ${attRate >= 85 ? 'bg-emerald-50' : attRate >= 70 ? 'bg-amber-50' : 'bg-red-50'}`}>
+          <Link
+            href={`/parent/children/${childId}/attendance`}
+            aria-label={`View attendance history for ${child.user?.name || 'this child'}`}
+            className={`block rounded-xl p-3 transition-shadow hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${attRate >= 85 ? 'bg-emerald-50' : attRate >= 70 ? 'bg-amber-50' : 'bg-red-50'}`}
+          >
             <div className="flex items-center justify-between mb-1">
               <Calendar className={`w-3.5 h-3.5 ${attRate >= 85 ? 'text-emerald-500' : attRate >= 70 ? 'text-amber-500' : 'text-red-500'}`} />
               {attRate >= 85 ? <TrendingUp className="w-3 h-3 text-emerald-400" /> : <TrendingDown className="w-3 h-3 text-red-400" />}
@@ -144,8 +149,8 @@ function ChildCard({ childId, isExpanded, onToggle }: {
             <p className={`text-lg font-extrabold tabular-nums leading-none ${attRate >= 85 ? 'text-emerald-700' : attRate >= 70 ? 'text-amber-700' : 'text-red-700'}`}>
               {attTotal ? `${attRate}%` : '—'}
             </p>
-            <p className="text-2xs text-gray-500 mt-0.5">Attendance</p>
-          </div>
+            <p className="text-2xs text-gray-500 mt-0.5">Attendance · View history</p>
+          </Link>
 
           {/* Grades */}
           <div className="bg-indigo-50 rounded-xl p-3">
@@ -267,7 +272,12 @@ function ChildCard({ childId, isExpanded, onToggle }: {
 
           {/* Attendance breakdown */}
           <div className="p-5">
-            <h4 className="text-sm font-semibold text-gray-700 mb-3">Attendance Breakdown</h4>
+            <div className="section-header">
+              <h4 className="text-sm font-semibold text-gray-700">Attendance Breakdown</h4>
+              <Link href={`/parent/children/${childId}/attendance`} className="section-action text-xs">
+                Full history <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
             <div className="grid grid-cols-4 gap-2">
               {[
                 { label: 'Present', value: att.PRESENT || 0, color: 'text-emerald-700', bg: 'bg-emerald-50' },
