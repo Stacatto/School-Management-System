@@ -21,7 +21,8 @@ export default function FeePaymentVerificationPage() {
   const [result, setResult] = useState<Result>({ state: 'checking', message: 'Confirming your payment with the provider…' });
 
   useEffect(() => {
-    if (!params || started.current) return;
+    const callbackParams = params;
+    if (!callbackParams || started.current) return;
     started.current = true;
 
     if (cancelled) {
@@ -32,11 +33,11 @@ export default function FeePaymentVerificationPage() {
     async function verify() {
       try {
         if (provider === 'paypal') {
-          const orderId = params.get('token');
+          const orderId = callbackParams.get('token');
           if (!orderId) throw new Error('PayPal did not return an order reference.');
           await api.post('/fees/payments/paypal/capture', { orderId });
         } else if (provider === 'flutterwave') {
-          const transactionId = params.get('transaction_id') || params.get('transactionId');
+          const transactionId = callbackParams.get('transaction_id') || callbackParams.get('transactionId');
           if (!transactionId) throw new Error('Flutterwave did not return a transaction reference.');
           await api.get('/fees/payments/flutterwave/verify', { params: { transactionId } });
         } else {
