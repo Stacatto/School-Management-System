@@ -2,21 +2,41 @@ import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../../middleware/auth';
 import prisma from '../../config/database';
 import { sendSuccess, sendError } from '../../utils/apiResponse';
-import { withCache, invalidatePattern } from '../../utils/cache';
+import { invalidatePattern } from '../../utils/cache';
+import { getReadableClassIds } from '../classes/class.access';
 
 export async function list(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const classId = (req.query.classId as string) || '';
     const teacherId = (req.query.teacherId as string) || '';
-    const slots = await withCache(`timetable:${classId}:${teacherId}`, 600, async () => {
-      const where: any = {};
-      if (classId) where.classId = classId;
-      if (teacherId) where.teacherId = teacherId;
-      return prisma.timetableSlot.findMany({
-        where,
-        include: { subject: true, teacher: { include: { user: { select: { name: true } } } }, class: true },
-        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
-      });
+    res.set('Cache-Control', 'private, no-store');
+    const role = req.user!.role;
+    const where: any = {};
+    if (classId) where.classId = classId;
+    if (teacherId) where.teacherId = teacherId;
+
+    if (role === 'TEACHER') {
+      const teacher = await prisma.teacher.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
+      if (!teacher || (teacherId && teacherId !== teacher.id)) return sendSuccess(res, []);
+      where.teacherId = teacher.id;
+    } else if (role === 'STUDENT' || role === 'PARENT') {
+      const classIds = await getReadableClassIds(req.user!.id, role);
+      if (!classIds.length || (classId && !classIds.includes(classId))) return sendSuccess(res, []);
+      where.classId = classId || { in: classIds };
+    } else if (role !== 'ADMIN') {
+      return sendSuccess(res, []);
+    }
+
+    const slots = await prisma.timetableSlot.findMany({
+      where,
+      select: {
+        id: true, classId: true, subjectId: true, teacherId: true, dayOfWeek: true,
+        startTime: true, endTime: true, room: true,
+        subject: { select: { id: true, name: true, code: true } },
+        teacher: { select: { id: true, user: { select: { name: true } } } },
+        class: { select: { id: true, name: true, grade: true, section: true } },
+      },
+      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
     });
     return sendSuccess(res, slots);
   } catch (err) { next(err); }
@@ -29,18 +49,29 @@ export async function listMy(req: AuthRequest, res: Response, next: NextFunction
       const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { classId: true } });
       if (!student?.classId) return sendSuccess(res, []);
       where = { classId: student.classId };
-    } else {
+    } else if (req.user!.role === 'TEACHER') {
       const teacher = await prisma.teacher.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
       if (!teacher) return sendSuccess(res, []);
       where = { teacherId: teacher.id };
+    } else if (req.user!.role === 'PARENT') {
+      const classIds = await getReadableClassIds(req.user!.id, req.user!.role);
+      if (!classIds.length) return sendSuccess(res, []);
+      where = { classId: { in: classIds } };
+    } else {
+      return sendSuccess(res, []);
     }
-    const slots = await withCache(`timetable:my:${req.user!.id}`, 600, () =>
-      prisma.timetableSlot.findMany({
-        where,
-        include: { subject: true, class: true, teacher: { include: { user: { select: { name: true } } } } },
-        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
-      })
-    );
+    res.set('Cache-Control', 'private, no-store');
+    const slots = await prisma.timetableSlot.findMany({
+      where,
+      select: {
+        id: true, classId: true, subjectId: true, teacherId: true, dayOfWeek: true,
+        startTime: true, endTime: true, room: true,
+        subject: { select: { id: true, name: true, code: true } },
+        class: { select: { id: true, name: true, grade: true, section: true } },
+        teacher: { select: { id: true, user: { select: { name: true } } } },
+      },
+      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+    });
     return sendSuccess(res, slots);
   } catch (err) { next(err); }
 }
