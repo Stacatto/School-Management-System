@@ -50,22 +50,29 @@ export async function create(req: AuthRequest, res: Response, next: NextFunction
 
 export async function getOne(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const exam = await prisma.exam.findUnique({
+    const reference = await prisma.exam.findUnique({
       where: { id: req.params.id },
-      include: { subject: true, class: true },
+      select: { id: true, classId: true },
     });
-    if (!exam) return sendError(res, 'No Exam found', 404);
+    if (!reference) return sendError(res, 'No Exam found', 404);
+
     const role = req.user!.role;
     if (role === 'STUDENT') {
       const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { classId: true } });
-      if (!student?.classId || student.classId !== exam.classId) return sendError(res, 'Exam not found', 404);
+      if (!student?.classId || student.classId !== reference.classId) return sendError(res, 'Exam not found', 404);
     } else if (role === 'PARENT') {
-      if (!(await canReadClass(req.user!.id, role, exam.classId))) return sendError(res, 'Exam not found', 404);
-    } else if (role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, exam.classId))) {
+      if (!(await canReadClass(req.user!.id, role, reference.classId))) return sendError(res, 'Exam not found', 404);
+    } else if (role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, reference.classId))) {
       return sendError(res, 'Exam not found', 404);
     } else if (role !== 'ADMIN' && role !== 'TEACHER') {
       return sendError(res, 'Exam not found', 404);
     }
+
+    const exam = await prisma.exam.findUnique({
+      where: { id: req.params.id },
+      include: { subject: true, class: true },
+    });
+    if (!exam) return sendError(res, 'Exam not found', 404);
     return sendSuccess(res, exam);
   } catch (err) { next(err); }
 }
