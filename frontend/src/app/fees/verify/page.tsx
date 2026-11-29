@@ -21,8 +21,8 @@ export default function FeePaymentVerificationPage() {
   const [result, setResult] = useState<Result>({ state: 'checking', message: 'Confirming your payment with the provider…' });
 
   useEffect(() => {
-    const callbackParams = params;
-    if (!callbackParams || started.current) return;
+    if (!params || started.current) return;
+    const callbackParams = params as URLSearchParams;
     started.current = true;
 
     if (cancelled) {
