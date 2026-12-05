@@ -8,6 +8,14 @@ import { sendError } from '../../utils/apiResponse';
 
 const router = Router();
 
+const refreshCookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax' as const,
+  path: '/api/v1/auth',
+  maxAge: 30 * 24 * 60 * 60 * 1000,
+};
+
 // ─── Google OAuth 2.0 ────────────────────────────────────────────────────────
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID!;
@@ -79,10 +87,8 @@ router.get('/google/callback', async (req: Request, res: Response) => {
     const redis = getRedis();
     await redis.setex(`refresh:${user.id}`, 30 * 24 * 3600, refreshToken);
 
-    // Redirect to frontend with tokens in query (frontend stores them)
-    res.redirect(
-      `${process.env.FRONTEND_URL}/oauth-callback?accessToken=${accessToken}&refreshToken=${refreshToken}&role=${user.role}`
-    );
+    res.cookie('sms_refresh', refreshToken, refreshCookieOptions);
+    res.redirect(`${process.env.FRONTEND_URL}/oauth-callback`);
   } catch (err) {
     console.error('OAuth error', err);
     res.redirect(`${process.env.FRONTEND_URL}/login?error=oauth_failed`);
@@ -151,9 +157,8 @@ router.get('/microsoft/callback', async (req: Request, res: Response) => {
     const redis = getRedis();
     await redis.setex(`refresh:${user.id}`, 30 * 24 * 3600, refreshToken);
 
-    res.redirect(
-      `${process.env.FRONTEND_URL}/oauth-callback?accessToken=${accessToken}&refreshToken=${refreshToken}&role=${user.role}`
-    );
+    res.cookie('sms_refresh', refreshToken, refreshCookieOptions);
+    res.redirect(`${process.env.FRONTEND_URL}/oauth-callback`);
   } catch (err) {
     console.error('MS OAuth error', err);
     res.redirect(`${process.env.FRONTEND_URL}/login?error=oauth_failed`);
