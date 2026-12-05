@@ -11,17 +11,37 @@ export async function register(req: Request, res: Response, next: NextFunction) 
   } catch (err) { next(err); }
 }
 
+const refreshCookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax' as const,
+  path: '/api/v1/auth',
+  maxAge: 30 * 24 * 60 * 60 * 1000,
+};
+
+function readCookie(req: Request, name: string) {
+  const value = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(`${name}=`));
+  return value ? decodeURIComponent(value.slice(name.length + 1)) : undefined;
+}
+
 export async function login(req: Request, res: Response, next: NextFunction) {
   try {
     const { email, password, mfaCode } = req.body;
     const result = await authService.login(email, password, mfaCode);
+    res.cookie('sms_refresh', result.refreshToken, refreshCookieOptions);
+    if (req.get('X-Auth-Transport') === 'cookie') {
+      const { refreshToken: _refreshToken, ...webResult } = result;
+      return sendSuccess(res, webResult, 'Login successful');
+    }
     return sendSuccess(res, result, 'Login successful');
   } catch (err) { next(err); }
 }
 
 export async function refreshToken(req: Request, res: Response, next: NextFunction) {
   try {
-    const { refreshToken } = req.body;
+    const refreshToken = req.get('X-Auth-Transport') === 'cookie'
+      ? readCookie(req, 'sms_refresh')
+      : req.body.refreshToken;
     if (!refreshToken) return sendError(res, 'Refresh token required', 400);
     const result = await authService.refreshAccessToken(refreshToken);
     return sendSuccess(res, result);
@@ -32,6 +52,12 @@ export async function logout(req: AuthRequest, res: Response, next: NextFunction
   try {
     const token = req.headers.authorization!.split(' ')[1];
     await authService.logout(req.user!.id, token);
+    res.clearCookie('sms_refresh', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/api/v1/auth',
+    });
     return sendSuccess(res, null, 'Logged out successfully');
   } catch (err) { next(err); }
 }
