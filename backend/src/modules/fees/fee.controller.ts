@@ -7,11 +7,11 @@ import { sendSuccess, sendError } from '../../utils/apiResponse';
 import { notifyUsers } from '../../utils/inAppNotifications';
 import { getIO } from '../../config/socket';
 import {
-  createPayPalOrder as ppCreate,
-  capturePayPalOrder as ppCapture,
   initFlutterwavePayment,
   verifyFlutterwavePayment,
 } from '../../utils/payments';
+
+const SCHOOL_CURRENCY = 'NGN';
 
 function getStripe() {
   if (!process.env.STRIPE_SECRET_KEY) throw new Error('STRIPE_SECRET_KEY not configured');
@@ -175,7 +175,7 @@ export async function recordPayment(req: AuthRequest, res: Response, next: NextF
     if (method === 'STRIPE') {
       const intent = await getStripe().paymentIntents.create({
         amount: Math.round(amount * 100),
-        currency: 'usd',
+        currency: SCHOOL_CURRENCY.toLowerCase(),
         metadata: { studentId, feeId },
       });
       stripePaymentIntentId = intent.id;
@@ -207,7 +207,7 @@ export async function stripeWebhook(req: AuthRequest, res: Response, next: NextF
         where: { stripePaymentIntentId: intent.id },
         select: { id: true, amount: true },
       });
-      if (payment && intent.currency === 'usd' && intent.amount_received === Math.round(payment.amount * 100)) {
+      if (payment && intent.currency === SCHOOL_CURRENCY.toLowerCase() && intent.amount_received === Math.round(payment.amount * 100)) {
         await settleOnlineFeePayment(payment.id);
       }
     }
@@ -290,62 +290,12 @@ async function settleOnlineFeePayment(paymentId: string) {
   });
 }
 
-export async function createPayPalOrder(req: AuthRequest, res: Response, next: NextFunction) {
-  try {
-    const { studentId, feeId } = req.body;
-    const amount = Number(req.body.amount);
-    if (typeof studentId !== 'string' || !studentId || typeof feeId !== 'string' || !feeId) {
-      return sendError(res, 'Choose a student and assigned fee', 400);
-    }
-    const payable = await getPayableAssignment(req, studentId, feeId, amount);
-    if (!payable.ok) return sendError(res, payable.error, payable.status);
-
-    if (!process.env.FRONTEND_URL) return sendError(res, 'Payment checkout is not configured', 503);
-    const returnUrl = `${process.env.FRONTEND_URL}/fees/verify?provider=paypal&studentId=${encodeURIComponent(studentId)}`;
-    const cancelUrl = `${process.env.FRONTEND_URL}/parent/children/${encodeURIComponent(studentId)}/fees?payment=cancelled`;
-    const order = await ppCreate(
-      amount,
-      'USD',
-      { studentId, feeId, feeAssignmentId: payable.assignment.id },
-      { returnUrl, cancelUrl }
-    );
-    const approvalUrl = order.links?.find((l: any) => l.rel === 'approve')?.href;
-    if (!approvalUrl) return sendError(res, 'PayPal did not provide a checkout link', 502);
-
-    await prisma.feePayment.create({
-      data: {
-        studentId, feeId, amount, method: 'PAYPAL', paypalOrderId: order.id,
-        feeAssignmentId: payable.assignment.id, status: 'PENDING',
-      },
-    });
-    return sendSuccess(res, { orderId: order.id, approvalUrl });
-  } catch (err) { next(err); }
+export async function createPayPalOrder(_req: AuthRequest, res: Response, _next: NextFunction) {
+  return sendError(res, 'PayPal checkout is unavailable for NGN school fees. Use Flutterwave for naira payments.', 409);
 }
 
-export async function capturePayPalOrder(req: AuthRequest, res: Response, next: NextFunction) {
-  try {
-    const { orderId } = req.body;
-    if (typeof orderId !== 'string' || !orderId) return sendError(res, 'Payment order is required', 400);
-    const payment = await prisma.feePayment.findFirst({
-      where: { paypalOrderId: orderId },
-      select: { id: true, studentId: true, amount: true, status: true },
-    });
-    if (!payment) return sendError(res, 'Payment order not found', 404);
-    if (!(await canPayForStudent(req, payment.studentId))) return sendError(res, 'You cannot capture this payment', 403);
-    if (payment.status === 'PAID') return sendSuccess(res, { status: 'PAID' }, 'Payment already recorded');
-
-    const result = await ppCapture(orderId);
-    const capture = result.purchase_units?.[0]?.payments?.captures?.[0];
-    if (
-      result.status !== 'COMPLETED' ||
-      capture?.status !== 'COMPLETED' ||
-      capture?.amount?.currency_code !== 'USD' ||
-      Math.round(Number(capture?.amount?.value) * 100) !== Math.round(payment.amount * 100)
-    ) return sendError(res, 'Payment amount could not be verified', 402);
-
-    await settleOnlineFeePayment(payment.id);
-    return sendSuccess(res, { status: 'PAID' }, 'Payment captured');
-  } catch (err) { next(err); }
+export async function capturePayPalOrder(_req: AuthRequest, res: Response, _next: NextFunction) {
+  return sendError(res, 'PayPal checkout is unavailable for NGN school fees. Use Flutterwave for naira payments.', 409);
 }
 
 export async function initFlutterwave(req: AuthRequest, res: Response, next: NextFunction) {
@@ -366,7 +316,7 @@ export async function initFlutterwave(req: AuthRequest, res: Response, next: Nex
 
     if (!process.env.FRONTEND_URL) return sendError(res, 'Payment checkout is not configured', 503);
     const txRef = `SMS-${uuidv4()}`;
-    const currency = 'USD';
+    const currency = SCHOOL_CURRENCY;
     const result = await initFlutterwavePayment({
       amount, currency, email: payer.email, name: payer.name, phone: payer.phone || undefined, txRef,
       redirectUrl: `${process.env.FRONTEND_URL}/fees/verify?provider=flutterwave&studentId=${encodeURIComponent(studentId)}`,
@@ -400,7 +350,7 @@ export async function verifyFlutterwave(req: AuthRequest, res: Response, next: N
     if (!payment) return sendError(res, 'Payment record not found', 404);
     if (!(await canPayForStudent(req, payment.studentId))) return sendError(res, 'You cannot verify this payment', 403);
     if (
-      result.currency !== 'USD' ||
+      result.currency !== SCHOOL_CURRENCY ||
       Math.round(Number(result.amount) * 100) !== Math.round(payment.amount * 100)
     ) return sendError(res, 'Payment amount could not be verified', 402);
 
