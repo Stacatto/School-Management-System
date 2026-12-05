@@ -43,3 +43,9 @@ export const mfaCodeSchema = z.object({
     code: z.string().regex(/^\d{6}$/, 'Authenticator code must be 6 digits'),
   }),
 });
+
+export const mfaSetupSchema = z.object({
+  body: z.object({
+    restart: z.boolean().optional(),
+  }),
+});
