@@ -244,7 +244,12 @@ function ChildCard({ childId, isExpanded, onToggle }: {
           <div className="p-5">
             <div className="section-header">
               <h4 className="text-sm font-semibold text-gray-700">Upcoming Tasks</h4>
-              <span className="badge badge-gray text-2xs">{overview.upcomingAssignments?.length || 0}</span>
+              <div className="flex items-center gap-2">
+                <span className="badge badge-gray text-2xs">{overview.upcomingAssignments?.length || 0}</span>
+                <Link href={`/parent/children/${childId}/assignments`} className="section-action text-xs">
+                  View all <ArrowRight className="w-3 h-3" />
+                </Link>
+              </div>
             </div>
             {(overview.upcomingAssignments || []).length ? (
               <div className="space-y-2">
