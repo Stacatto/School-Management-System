@@ -134,17 +134,16 @@ export async function changePassword(userId: string, currentPassword: string, ne
   await invalidateUserSessions(userId);
 }
 
-export async function enableMFA(userId: string) {
+export async function enableMFA(userId: string, restart = false) {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   if (user.mfaEnabled) throw new AppError('Two-factor authentication is already enabled', 409);
 
-  // Keep the same pending secret if setup is reopened; otherwise a previously
-  // scanned QR code would immediately stop matching the account.
-  const secret = user.mfaSecret || authenticator.generateSecret();
+  // Reuse the pending secret unless the user explicitly requests a new QR code.
+  const secret = user.mfaSecret && !restart ? user.mfaSecret : authenticator.generateSecret();
   const otpauth = authenticator.keyuri(user.email, process.env.MFA_ISSUER || 'SMS', secret);
   const qrCodeUrl = await QRCode.toDataURL(otpauth);
 
-  if (!user.mfaSecret) {
+  if (secret !== user.mfaSecret) {
     await prisma.user.update({ where: { id: userId }, data: { mfaSecret: secret } });
   }
   return { secret, qrCodeUrl };
