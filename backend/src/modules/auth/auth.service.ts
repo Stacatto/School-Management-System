@@ -9,6 +9,8 @@ import { signToken, signRefreshToken, verifyRefreshToken } from '../../utils/jwt
 import { AppError } from '../../middleware/errorHandler';
 import { sendEmail } from '../../utils/email';
 
+const digestResetToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+
 export async function register(data: {
   name: string;
   email: string;
@@ -80,10 +82,11 @@ export async function forgotPassword(email: string) {
   const expires = new Date(Date.now() + 3600 * 1000); // 1 hour
   await prisma.user.update({
     where: { id: user.id },
-    data: { resetToken: token, resetTokenExpires: expires },
+    data: { resetToken: digestResetToken(token), resetTokenExpires: expires },
   });
 
-  const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
+  const frontendUrl = (process.env.FRONTEND_URL || '').split(',')[0].replace(/\/$/, '');
+  const resetUrl = `${frontendUrl}/reset-password#token=${encodeURIComponent(token)}`;
   await sendEmail({
     to: email,
     subject: 'Password Reset',
@@ -92,16 +95,18 @@ export async function forgotPassword(email: string) {
 }
 
 export async function resetPassword(token: string, newPassword: string) {
+  const tokenHash = digestResetToken(token);
   const user = await prisma.user.findFirst({
-    where: { resetToken: token, resetTokenExpires: { gt: new Date() } },
+    where: { resetToken: tokenHash, resetTokenExpires: { gt: new Date() } },
   });
   if (!user) throw new AppError('Invalid or expired reset token', 400);
 
   const hash = await bcrypt.hash(newPassword, 12);
-  await prisma.user.update({
-    where: { id: user.id },
+  const updated = await prisma.user.updateMany({
+    where: { id: user.id, resetToken: tokenHash, resetTokenExpires: { gt: new Date() } },
     data: { password: hash, resetToken: null, resetTokenExpires: null },
   });
+  if (updated.count !== 1) throw new AppError('Invalid or expired reset token', 400);
 }
 
 export async function changePassword(userId: string, currentPassword: string, newPassword: string) {

@@ -2,6 +2,8 @@ import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import app from '../../app';
 import { signToken } from '../../utils/jwt';
+import crypto from 'crypto';
+import { sendEmail } from '../../utils/email';
 
 // Mock Prisma and Redis for integration tests
 jest.mock('../../config/database', () => {
@@ -11,10 +13,13 @@ jest.mock('../../config/database', () => {
       findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
     },
   };
   return { __esModule: true, default: mockPrisma };
 });
+
+jest.mock('../../utils/email', () => ({ sendEmail: jest.fn().mockResolvedValue(undefined) }));
 
 jest.mock('../../config/redis', () => ({
   getRedis: () => ({
@@ -151,5 +156,61 @@ describe('POST /api/v1/auth/register', () => {
       .send({ name: 'New User', email: 'new@test.com', password: 'ValidPass@1', role: 'ADMIN' });
 
     expect(res.status).toBe(422);
+  });
+});
+
+
+describe('password reset token handling', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('stores only a token digest and sends the token in the URL fragment', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      name: 'Test User',
+      email: 'user@test.com',
+    });
+
+    const res = await request(app)
+      .post('/api/v1/auth/forgot-password')
+      .send({ email: 'user@test.com' });
+
+    expect(res.status).toBe(200);
+    const storedToken = mockPrisma.user.update.mock.calls[0][0].data.resetToken;
+    expect(storedToken).toMatch(/^[a-f0-9]{64}$/);
+    const email = (sendEmail as jest.Mock).mock.calls[0][0];
+    expect(email.html).toContain('/reset-password#token=');
+    expect(email.html).not.toContain('?token=');
+    expect(email.html).not.toContain(storedToken);
+  });
+
+  it('accepts a valid token once using its digest and conditionally consumes it', async () => {
+    const token = 'a'.repeat(64);
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    mockPrisma.user.findFirst.mockResolvedValue({ id: 'user-1' });
+    mockPrisma.user.updateMany.mockResolvedValue({ count: 1 });
+
+    const res = await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token, newPassword: 'A-strong-password-2026' });
+
+    expect(res.status).toBe(200);
+    expect(mockPrisma.user.findFirst).toHaveBeenCalledWith({
+      where: { resetToken: tokenHash, resetTokenExpires: { gt: expect.any(Date) } },
+    });
+    expect(mockPrisma.user.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'user-1', resetToken: tokenHash }),
+      data: expect.objectContaining({ resetToken: null, resetTokenExpires: null }),
+    }));
+  });
+
+  it('rejects malformed tokens before looking up an account', async () => {
+    const res = await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token: 'too-short', newPassword: 'A-strong-password-2026' });
+
+    expect(res.status).toBe(422);
+    expect(mockPrisma.user.findFirst).not.toHaveBeenCalled();
   });
 });
