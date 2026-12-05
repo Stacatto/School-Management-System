@@ -8,6 +8,13 @@ import { loginSchema, registerSchema, changePasswordSchema, forgotPasswordSchema
 
 const router = Router();
 
+const loginAttemptLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 const passwordRecoveryLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -17,7 +24,7 @@ const passwordRecoveryLimiter = rateLimit({
 
 // Accounts can only be created by an authenticated administrator.
 router.post('/register', authenticate, authorize('ADMIN'), validate(registerSchema), authController.register);
-router.post('/login', validate(loginSchema), authController.login);
+router.post('/login', loginAttemptLimiter, validate(loginSchema), authController.login);
 router.post('/refresh', authController.refreshToken);
 router.post('/logout', authenticate, authController.logout);
 router.post('/forgot-password', passwordRecoveryLimiter, validate(forgotPasswordSchema), authController.forgotPassword);
