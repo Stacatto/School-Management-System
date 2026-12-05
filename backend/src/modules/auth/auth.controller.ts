@@ -99,7 +99,7 @@ export async function verifyMFA(req: AuthRequest, res: Response, next: NextFunct
 
 export async function disableMFA(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    await authService.disableMFA(req.user!.id);
+    await authService.disableMFA(req.user!.id, req.body.code);
     return sendSuccess(res, null, 'MFA disabled');
   } catch (err) { next(err); }
 }
