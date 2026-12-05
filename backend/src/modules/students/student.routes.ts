@@ -15,7 +15,7 @@ router.post('/:id/guardian-invitations', authorize('ADMIN'), guardianCtrl.create
 router.delete('/:id', authorize('ADMIN'), ctrl.remove);
 router.get('/:id/grades', ctrl.getGrades);
 router.get('/:id/attendance', ctrl.getAttendance);
-router.get('/:id/fees', ctrl.getFees);
+router.get('/:id/fees', authorize('ADMIN', 'STUDENT', 'PARENT'), ctrl.getFees);
 router.get('/:id/assignments', ctrl.getAssignments);
 
 export default router;
