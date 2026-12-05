@@ -13,8 +13,8 @@ interface User {
 interface AuthState {
   user: User | null;
   accessToken: string | null;
-  refreshToken: string | null;
-  setAuth: (user: User, accessToken: string, refreshToken: string) => void;
+  refreshToken: null;
+  setAuth: (user: User, accessToken: string) => void;
   clearAuth: () => void;
   isAuthenticated: () => boolean;
 }
@@ -25,10 +25,15 @@ export const useAuthStore = create<AuthState>()(
       user: null,
       accessToken: null,
       refreshToken: null,
-      setAuth: (user, accessToken, refreshToken) => set({ user, accessToken, refreshToken }),
+      setAuth: (user, accessToken) => set({ user, accessToken, refreshToken: null }),
       clearAuth: () => set({ user: null, accessToken: null, refreshToken: null }),
       isAuthenticated: () => !!get().accessToken && !!get().user,
     }),
-    { name: 'sms-auth' }
+    {
+      name: 'sms-auth',
+      version: 2,
+      partialize: (state) => ({ user: state.user, accessToken: state.accessToken, refreshToken: null }),
+      migrate: (persistedState: any) => ({ ...persistedState, refreshToken: null }),
+    }
   )
 );
