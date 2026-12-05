@@ -6,7 +6,7 @@ import { assignmentsAPI, api } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { BookOpen, Clock, ChevronRight, TrendingUp, TrendingDown, Minus, AlertCircle,
          CheckCircle, XCircle, CreditCard, GraduationCap, Award, Calendar } from 'lucide-react';
-import { formatDate } from '@/lib/utils';
+import { formatCurrency, formatDate } from '@/lib/utils';
 
 // ── Circular attendance ring via conic-gradient ─────────────────────────────
 function AttendanceRing({
@@ -295,7 +295,7 @@ export default function StudentDashboard() {
             icon={CreditCard}
             label="Fee Status"
             value={feeArr.length === 0 ? 'No dues' : feePending ? 'Pending' : 'Paid'}
-            sub={feeArr.length > 0 ? `₹${paidFee.toLocaleString()} / ₹${totalFee.toLocaleString()}` : undefined}
+            sub={feeArr.length > 0 ? `${formatCurrency(paidFee)} / ${formatCurrency(totalFee)}` : undefined}
             iconBg={feePending ? 'bg-amber-50' : 'bg-emerald-50'}
             iconColor={feePending ? 'text-amber-600' : 'text-emerald-600'}
             valueCls={feePending ? 'text-amber-700' : 'text-emerald-700'}
@@ -379,9 +379,9 @@ export default function StudentDashboard() {
                 <div className="space-y-2 mt-1">
                   {feeArr.slice(0, 4).map((f: any) => (
                     <div key={f.id} className="flex items-center justify-between">
-                      <span className="text-xs text-gray-600">{f.fee?.title ?? 'Fee'}</span>
+                      <span className="text-xs text-gray-600">{f.fee?.name ?? f.fee?.title ?? 'Fee'}</span>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-gray-900">₹{(f.fee?.amount ?? f.amount ?? 0).toLocaleString()}</span>
+                        <span className="text-xs font-semibold text-gray-900">{formatCurrency(f.amount ?? f.fee?.amount ?? 0)}</span>
                         <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
                           f.status === 'PAID' ? 'bg-green-100 text-green-700' :
                           f.status === 'PENDING' ? 'bg-amber-100 text-amber-700' :
@@ -393,7 +393,7 @@ export default function StudentDashboard() {
                 </div>
                 <div className="mt-3 pt-3 border-t border-gray-50 flex justify-between">
                   <span className="text-xs text-gray-400">Total Paid</span>
-                  <span className="text-sm font-bold text-emerald-600">₹{paidFee.toLocaleString()}</span>
+                  <span className="text-sm font-bold text-emerald-600">{formatCurrency(paidFee)}</span>
                 </div>
               </div>
             )}
