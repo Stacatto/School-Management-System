@@ -85,7 +85,7 @@ export async function changePassword(req: AuthRequest, res: Response, next: Next
 
 export async function enableMFA(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const result = await authService.enableMFA(req.user!.id);
+    const result = await authService.enableMFA(req.user!.id, req.body.restart === true);
     return sendSuccess(res, result, 'Scan QR code with authenticator app');
   } catch (err) { next(err); }
 }
