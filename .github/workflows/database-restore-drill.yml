@@ -74,7 +74,7 @@ jobs:
 
           header="$(docker run --rm -v "$RUNNER_TEMP:/backup:ro" postgres:18-alpine \
             pg_restore --list "/backup/$(basename "$dump_path")")"
-          server_major="$(printf '%s\n' "$header" | sed -nE 's/^; Dumped from database version: ([0-9]+)(\..*)?$/\1/p' | head -n 1)"
+          server_major="$(printf '%s\n' "$header" | sed -nE 's/^;[[:space:]]*Dumped from database version:[[:space:]]*([0-9]+).*/\1/p' | head -n 1)"
           if [[ ! "$server_major" =~ ^[0-9]+$ ]]; then
             echo "Could not determine the PostgreSQL major version from the archive." >&2
             exit 1
