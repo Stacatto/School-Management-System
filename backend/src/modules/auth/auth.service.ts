@@ -154,7 +154,13 @@ export async function verifyMFA(userId: string, code: string) {
   await prisma.user.update({ where: { id: userId }, data: { mfaEnabled: true } });
 }
 
-export async function disableMFA(userId: string) {
+export async function disableMFA(userId: string, code: string) {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  if (!user.mfaEnabled || !user.mfaSecret) throw new AppError('Two-factor authentication is not enabled', 400);
+
+  const isValid = authenticator.verify({ token: code, secret: user.mfaSecret });
+  if (!isValid) throw new AppError('Invalid authenticator code', 401);
+
   await prisma.user.update({
     where: { id: userId },
     data: { mfaEnabled: false, mfaSecret: null },
