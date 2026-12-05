@@ -270,6 +270,17 @@ function ChildCard({ childId, isExpanded, onToggle }: {
             )}
           </div>
 
+          {/* Weekly class timetable */}
+          <div className="p-5">
+            <div className="section-header">
+              <h4 className="text-sm font-semibold text-gray-700">Weekly timetable</h4>
+              <Link href={`/parent/children/${childId}/timetable`} className="section-action text-xs">
+                View timetable <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+            <p className="text-xs text-gray-500">See class times, subjects, teachers, and rooms.</p>
+          </div>
+
           {/* Attendance breakdown */}
           <div className="p-5">
             <div className="section-header">
