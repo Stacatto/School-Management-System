@@ -117,47 +117,58 @@ function SubmissionsPanel({ assignment, onClose }: { assignment: Assignment; onC
                               <p className="text-xs text-gray-400">{sub.student.admissionNo}</p>
                             </div>
                           </div>
-                          {sub.score != null ? (
-                            <span className="flex items-center gap-1 text-xs font-semibold text-green-700 bg-green-50 px-2 py-1 rounded-lg">
-                              <Star className="w-3 h-3" />{sub.score}/{assignment.totalPoints ?? 100}
-                            </span>
-                          ) : (
+                          <div className="flex items-center gap-2">
+                            {sub.score != null && (
+                              <span className="flex items-center gap-1 text-xs font-semibold text-green-700 bg-green-50 px-2 py-1 rounded-lg">
+                                <Star className="w-3 h-3" />{sub.score}/{assignment.totalPoints ?? 100}
+                              </span>
+                            )}
                             <button
-                              onClick={() => { setGradingId(sub.id); setGradeForm({ score: '', feedback: '' }); }}
-                              className="text-xs text-primary-600 hover:underline font-medium"
+                              onClick={() => {
+                                setGradingId(sub.id);
+                                setGradeForm({ score: sub.score != null ? String(sub.score) : '', feedback: sub.feedback || '' });
+                                grade.reset();
+                              }}
+                              className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline font-medium"
                             >
-                              Grade
+                              {sub.score != null && <Pencil className="w-3 h-3" />}
+                              {sub.score != null ? 'Edit grade' : 'Grade'}
                             </button>
-                          )}
+                          </div>
                         </div>
                         {sub.content && <p className="text-xs text-gray-500 mt-2 line-clamp-2">{sub.content}</p>}
                         {sub.feedback && <p className="text-xs text-green-600 mt-1 italic">&quot;{sub.feedback}&quot;</p>}
 
                         {gradingId === sub.id && (
                           <div className="mt-3 space-y-2 border-t border-gray-50 pt-3">
-                            <div className="flex gap-2">
-                              <input
-                                className="input flex-1 text-sm py-1.5"
-                                type="number"
-                                placeholder={`Score (/${assignment.totalPoints ?? 100})`}
-                                value={gradeForm.score}
-                                onChange={e => setGradeForm(f => ({ ...f, score: e.target.value }))}
-                              />
-                            </div>
+                            <p className="text-xs font-medium text-gray-600">{sub.score != null ? 'Edit grade' : 'Grade submission'}</p>
+                            <input
+                              className="input text-sm py-1.5"
+                              type="number"
+                              min="0"
+                              max={assignment.totalPoints ?? 100}
+                              step="0.01"
+                              placeholder={`Score (/${assignment.totalPoints ?? 100})`}
+                              aria-label="Score"
+                              value={gradeForm.score}
+                              onChange={e => setGradeForm(f => ({ ...f, score: e.target.value }))}
+                            />
                             <input
                               className="input text-sm py-1.5"
                               placeholder="Feedback (optional)"
+                              aria-label="Feedback (optional)"
                               value={gradeForm.feedback}
                               onChange={e => setGradeForm(f => ({ ...f, feedback: e.target.value }))}
                             />
+                            {grade.isError && <p role="alert" className="text-xs text-red-600">Couldn’t save the grade. Check that the score is between 0 and {assignment.totalPoints ?? 100}, then try again.</p>}
                             <div className="flex gap-2">
-                              <button className="btn-secondary text-xs py-1.5 flex-1" onClick={() => setGradingId(null)}>Cancel</button>
+                              <button className="btn-secondary text-xs py-1.5 flex-1" onClick={() => { setGradingId(null); grade.reset(); }}>Cancel</button>
                               <button
                                 className="btn-primary text-xs py-1.5 flex-1"
-                                disabled={!gradeForm.score || grade.isPending}
+                                disabled={gradeForm.score === '' || grade.isPending}
                                 onClick={() => grade.mutate({ subId: sub.id, score: Number(gradeForm.score), feedback: gradeForm.feedback })}
                               >
-                                {grade.isPending ? 'Saving…' : 'Save Grade'}
+                                {grade.isPending ? 'Saving…' : sub.score != null ? 'Update Grade' : 'Save Grade'}
                               </button>
                             </div>
                           </div>
