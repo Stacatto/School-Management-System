@@ -7,26 +7,20 @@ import { api } from '@/lib/api';
 
 export default function OAuthCallback() {
   const router = useRouter();
-  const params = useSearchParams();
   const { setAuth } = useAuthStore();
 
   useEffect(() => {
-    const accessToken = params.get('accessToken');
-    const refreshToken = params.get('refreshToken');
-
-    if (!accessToken || !refreshToken) {
-      router.replace('/login?error=oauth_failed');
-      return;
-    }
-
     (async () => {
       try {
-        // Fetch user profile with the new token
+        const refreshResponse = await api.post('/auth/refresh', {}, {
+          headers: { 'X-Auth-Transport': 'cookie' },
+        });
+        const accessToken = refreshResponse.data.data.accessToken;
         const { data } = await api.get('/auth/me', {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
         const user = data.data;
-        setAuth(user, accessToken, refreshToken);
+        setAuth(user, accessToken);
 
         const dashMap: Record<string, string> = {
           ADMIN: '/admin/dashboard',
@@ -39,7 +33,7 @@ export default function OAuthCallback() {
         router.replace('/login?error=oauth_failed');
       }
     })();
-  }, [params, router, setAuth]);
+  }, [router, setAuth]);
 
   return (
     <div className="min-h-screen flex items-center justify-center">
