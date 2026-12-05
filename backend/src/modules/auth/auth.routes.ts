@@ -4,7 +4,7 @@ import * as authController from './auth.controller';
 import { authenticate } from '../../middleware/auth';
 import { authorize } from '../../middleware/rbac';
 import { validate } from '../../middleware/validate';
-import { loginSchema, registerSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordSchema } from './auth.schema';
+import { loginSchema, registerSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordSchema, mfaCodeSchema } from './auth.schema';
 
 const router = Router();
 
@@ -22,6 +22,13 @@ const passwordRecoveryLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+const mfaAttemptLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Accounts can only be created by an authenticated administrator.
 router.post('/register', authenticate, authorize('ADMIN'), validate(registerSchema), authController.register);
 router.post('/login', loginAttemptLimiter, validate(loginSchema), authController.login);
@@ -31,8 +38,8 @@ router.post('/forgot-password', passwordRecoveryLimiter, validate(forgotPassword
 router.post('/reset-password', passwordRecoveryLimiter, validate(resetPasswordSchema), authController.resetPassword);
 router.post('/change-password', authenticate, validate(changePasswordSchema), authController.changePassword);
 router.post('/mfa/enable', authenticate, authController.enableMFA);
-router.post('/mfa/verify', authenticate, authController.verifyMFA);
-router.post('/mfa/disable', authenticate, authController.disableMFA);
+router.post('/mfa/verify', mfaAttemptLimiter, authenticate, validate(mfaCodeSchema), authController.verifyMFA);
+router.post('/mfa/disable', mfaAttemptLimiter, authenticate, validate(mfaCodeSchema), authController.disableMFA);
 router.get('/me', authenticate, authController.getMe);
 router.patch('/profile', authenticate, authController.updateProfile);
 
