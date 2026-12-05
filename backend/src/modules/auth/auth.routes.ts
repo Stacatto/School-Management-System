@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import * as authController from './auth.controller';
 import { authenticate } from '../../middleware/auth';
 import { authorize } from '../../middleware/rbac';
@@ -7,13 +8,20 @@ import { loginSchema, registerSchema, changePasswordSchema, forgotPasswordSchema
 
 const router = Router();
 
+const passwordRecoveryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Accounts can only be created by an authenticated administrator.
 router.post('/register', authenticate, authorize('ADMIN'), validate(registerSchema), authController.register);
 router.post('/login', validate(loginSchema), authController.login);
 router.post('/refresh', authController.refreshToken);
 router.post('/logout', authenticate, authController.logout);
-router.post('/forgot-password', validate(forgotPasswordSchema), authController.forgotPassword);
-router.post('/reset-password', validate(resetPasswordSchema), authController.resetPassword);
+router.post('/forgot-password', passwordRecoveryLimiter, validate(forgotPasswordSchema), authController.forgotPassword);
+router.post('/reset-password', passwordRecoveryLimiter, validate(resetPasswordSchema), authController.resetPassword);
 router.post('/change-password', authenticate, validate(changePasswordSchema), authController.changePassword);
 router.post('/mfa/enable', authenticate, authController.enableMFA);
 router.post('/mfa/verify', authenticate, authController.verifyMFA);
