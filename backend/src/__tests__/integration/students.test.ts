@@ -86,3 +86,19 @@ describe('DELETE /api/v1/students/:id', () => {
     expect(res.status).toBe(403);
   });
 });
+
+
+describe('GET /api/v1/students/:id/fees', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('denies TEACHER access to student fee records', async () => {
+    const res = await request(app)
+      .get('/api/v1/students/s1/fees')
+      .set('Authorization', `Bearer ${teacherToken}`);
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.feePayment.findMany).not.toHaveBeenCalled();
+  });
+});
