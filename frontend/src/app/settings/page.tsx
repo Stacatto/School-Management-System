@@ -70,7 +70,10 @@ export default function SettingsPage() {
 
   const enableMfa = useMutation({ mutationFn: () => api.post('/auth/mfa/enable'), onSuccess: response => setMfaQr(response.data.data.qrCodeUrl) });
   const verifyMfa = useMutation({ mutationFn: () => api.post('/auth/mfa/verify', { code: mfaCode }), onSuccess: () => { setMfaEnabled(true); setMfaQr(''); setMfaCode(''); } });
-  const disableMfa = useMutation({ mutationFn: () => api.post('/auth/mfa/disable'), onSuccess: () => setMfaEnabled(false) });
+  const disableMfa = useMutation({
+    mutationFn: () => api.post('/auth/mfa/disable', { code: mfaCode }),
+    onSuccess: () => { setMfaEnabled(false); setMfaCode(''); },
+  });
 
   const saveNotificationPrefs = useMutation({
     mutationFn: () => notificationsAPI.updatePreferences(notifPrefs).then(r => r.data.data),
@@ -191,9 +194,10 @@ export default function SettingsPage() {
                     <p className="text-sm font-medium text-gray-900">Two-Factor Authentication</p>
                     <p className="text-xs text-gray-500 mt-0.5">Add an extra layer of security to your account</p>
                   </div>
-                  {mfaEnabled ? <button className="btn-secondary text-xs" disabled={disableMfa.isPending} onClick={() => disableMfa.mutate()}>{disableMfa.isPending ? 'Disabling…' : 'Disable 2FA'}</button> : <button className="btn-secondary text-xs" disabled={enableMfa.isPending} onClick={() => enableMfa.mutate()}>{enableMfa.isPending ? 'Setting up…' : 'Enable 2FA'}</button>}
+                  {mfaEnabled ? null : <button className="btn-secondary text-xs" disabled={enableMfa.isPending} onClick={() => enableMfa.mutate()}>{enableMfa.isPending ? 'Setting up…' : 'Enable 2FA'}</button>}
                 </div>
-                {mfaQr && <div className="mt-4 p-4 border rounded-xl space-y-3"><p className="text-sm text-gray-700">Scan this QR code with your authenticator app, then enter the 6-digit code.</p><img src={mfaQr} alt="Authenticator setup QR code" className="w-40 h-40" /><div className="flex gap-2"><input className="input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={e => setMfaCode(e.target.value)} aria-label="Authenticator code" /><button className="btn-primary" disabled={mfaCode.length !== 6 || verifyMfa.isPending} onClick={() => verifyMfa.mutate()}>{verifyMfa.isPending ? 'Verifying…' : 'Verify'}</button></div>{verifyMfa.isError && <p className="text-sm text-red-600">That code wasn’t accepted. Check your authenticator and try again.</p>}</div>}
+                {mfaEnabled && <div className="mt-4 p-4 border rounded-xl space-y-3"><p className="text-sm text-gray-700">Enter a current 6-digit code from your authenticator app to turn off two-factor authentication.</p><div className="flex gap-2"><input className="input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={e => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Current authenticator code" /><button className="btn-secondary" disabled={mfaCode.length !== 6 || disableMfa.isPending} onClick={() => disableMfa.mutate()}>{disableMfa.isPending ? 'Disabling…' : 'Disable 2FA'}</button></div>{disableMfa.isError && <p className="text-sm text-red-600">That code wasn’t accepted. Check your authenticator and try again.</p>}</div>}
+                {mfaQr && <div className="mt-4 p-4 border rounded-xl space-y-3"><p className="text-sm text-gray-700">Scan this QR code with your authenticator app, then enter the 6-digit code.</p><img src={mfaQr} alt="Authenticator setup QR code" className="w-40 h-40" /><div className="flex gap-2"><input className="input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={e => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Authenticator code" /><button className="btn-primary" disabled={mfaCode.length !== 6 || verifyMfa.isPending} onClick={() => verifyMfa.mutate()}>{verifyMfa.isPending ? 'Verifying…' : 'Verify'}</button></div>{verifyMfa.isError && <p className="text-sm text-red-600">That code wasn’t accepted. Check your authenticator and try again.</p>}</div>}
               </div>
             </div>
           )}
