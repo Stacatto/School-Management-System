@@ -21,13 +21,15 @@ export default function ParentLoginPage() {
     setBusy(true);
     setError('');
     try {
-      const response = await api.post('/auth/login', { email: email.trim(), password });
-      const { user, accessToken, refreshToken } = response.data.data;
+      const response = await api.post('/auth/login', { email: email.trim(), password }, {
+        headers: { 'X-Auth-Transport': 'cookie' },
+      });
+      const { user, accessToken } = response.data.data;
       if (user?.role !== 'PARENT') {
         setError('This sign-in page is for parent and guardian accounts. Use the main sign-in page for other accounts.');
         return;
       }
-      setAuth(user, accessToken, refreshToken);
+      setAuth(user, accessToken);
       router.push('/parent/dashboard');
     } catch (err: any) {
       setError(err?.response?.data?.message || 'We could not sign you in. Check your email and password, then try again.');
