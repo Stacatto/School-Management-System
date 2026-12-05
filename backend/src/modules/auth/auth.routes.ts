@@ -4,7 +4,7 @@ import * as authController from './auth.controller';
 import { authenticate } from '../../middleware/auth';
 import { authorize } from '../../middleware/rbac';
 import { validate } from '../../middleware/validate';
-import { loginSchema, registerSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordSchema, mfaCodeSchema } from './auth.schema';
+import { loginSchema, registerSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordSchema, mfaCodeSchema, mfaSetupSchema } from './auth.schema';
 
 const router = Router();
 
@@ -37,7 +37,7 @@ router.post('/logout', authenticate, authController.logout);
 router.post('/forgot-password', passwordRecoveryLimiter, validate(forgotPasswordSchema), authController.forgotPassword);
 router.post('/reset-password', passwordRecoveryLimiter, validate(resetPasswordSchema), authController.resetPassword);
 router.post('/change-password', authenticate, validate(changePasswordSchema), authController.changePassword);
-router.post('/mfa/enable', authenticate, authController.enableMFA);
+router.post('/mfa/enable', authenticate, validate(mfaSetupSchema), authController.enableMFA);
 router.post('/mfa/verify', mfaAttemptLimiter, authenticate, validate(mfaCodeSchema), authController.verifyMFA);
 router.post('/mfa/disable', mfaAttemptLimiter, authenticate, validate(mfaCodeSchema), authController.disableMFA);
 router.get('/me', authenticate, authController.getMe);
