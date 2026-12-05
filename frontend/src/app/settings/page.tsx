@@ -9,6 +9,12 @@ import { User, Lock, Bell, Palette, Shield, ChevronRight, Check } from 'lucide-r
 
 type Section = 'profile' | 'security' | 'notifications' | 'appearance';
 
+function mfaErrorMessage(error: unknown, fallback: string) {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  if (status === 429) return 'Too many verification attempts. Wait 15 minutes, then try again.';
+  return fallback;
+}
+
 const SECTIONS: { id: Section; label: string; icon: React.ElementType; desc: string }[] = [
   { id: 'profile', label: 'Profile', icon: User, desc: 'Your name, email, and personal details' },
   { id: 'security', label: 'Security', icon: Lock, desc: 'Password and two-factor authentication' },
@@ -196,8 +202,8 @@ export default function SettingsPage() {
                   </div>
                   {mfaEnabled ? null : <button className="btn-secondary text-xs" disabled={enableMfa.isPending} onClick={() => enableMfa.mutate()}>{enableMfa.isPending ? 'Setting up…' : 'Enable 2FA'}</button>}
                 </div>
-                {mfaEnabled && <div className="mt-4 p-4 border rounded-xl space-y-3"><p className="text-sm text-gray-700">Enter a current 6-digit code from your authenticator app to turn off two-factor authentication.</p><div className="flex gap-2"><input className="input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={e => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Current authenticator code" /><button className="btn-secondary" disabled={mfaCode.length !== 6 || disableMfa.isPending} onClick={() => disableMfa.mutate()}>{disableMfa.isPending ? 'Disabling…' : 'Disable 2FA'}</button></div>{disableMfa.isError && <p className="text-sm text-red-600">That code wasn’t accepted. Check your authenticator and try again.</p>}</div>}
-                {mfaQr && <div className="mt-4 p-4 border rounded-xl space-y-3"><p className="text-sm text-gray-700">Scan this QR code with your authenticator app, then enter the 6-digit code.</p><img src={mfaQr} alt="Authenticator setup QR code" className="w-40 h-40" /><div className="flex gap-2"><input className="input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={e => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Authenticator code" /><button className="btn-primary" disabled={mfaCode.length !== 6 || verifyMfa.isPending} onClick={() => verifyMfa.mutate()}>{verifyMfa.isPending ? 'Verifying…' : 'Verify'}</button></div>{verifyMfa.isError && <p className="text-sm text-red-600">That code wasn’t accepted. Check your authenticator and try again.</p>}</div>}
+                {mfaEnabled && <div className="mt-4 p-4 border rounded-xl space-y-3"><p className="text-sm text-gray-700">Enter a current 6-digit code from your authenticator app to turn off two-factor authentication.</p><div className="flex gap-2"><input className="input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={e => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Current authenticator code" /><button className="btn-secondary" disabled={mfaCode.length !== 6 || disableMfa.isPending} onClick={() => disableMfa.mutate()}>{disableMfa.isPending ? 'Disabling…' : 'Disable 2FA'}</button></div>{disableMfa.isError && <p className="text-sm text-red-600">{mfaErrorMessage(disableMfa.error, 'That code wasn’t accepted. Check your authenticator and try again.')}</p>}</div>}
+                {mfaQr && <div className="mt-4 p-4 border rounded-xl space-y-3"><p className="text-sm text-gray-700">Scan this QR code with your authenticator app, then enter the 6-digit code.</p><img src={mfaQr} alt="Authenticator setup QR code" className="w-40 h-40" /><div className="flex gap-2"><input className="input" inputMode="numeric" maxLength={6} value={mfaCode} onChange={e => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="Authenticator code" /><button className="btn-primary" disabled={mfaCode.length !== 6 || verifyMfa.isPending} onClick={() => verifyMfa.mutate()}>{verifyMfa.isPending ? 'Verifying…' : 'Verify'}</button></div>{verifyMfa.isError && <p className="text-sm text-red-600">{mfaErrorMessage(verifyMfa.error, 'That code wasn’t accepted. Check your authenticator and try again. Make sure your phone time is set automatically.')}</p>}</div>}
               </div>
             </div>
           )}
