@@ -20,7 +20,14 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
     const blacklisted = await redis.get(`blacklist:${token}`);
     if (blacklisted) return sendError(res, 'Token revoked', 401);
 
-    req.user = verifyToken(token);
+    const payload = verifyToken(token);
+    const versionValue = await redis.get(`auth-version:${payload.id}`);
+    const currentVersion = versionValue === null ? 0 : Number(versionValue);
+    if (!Number.isSafeInteger(currentVersion) || (payload.tokenVersion ?? 0) !== currentVersion) {
+      return sendError(res, 'Session expired', 401);
+    }
+
+    req.user = payload;
     next();
   } catch {
     return sendError(res, 'Invalid or expired token', 401);

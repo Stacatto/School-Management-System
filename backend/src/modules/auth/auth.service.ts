@@ -11,6 +11,12 @@ import { sendEmail } from '../../utils/email';
 
 const digestResetToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
+async function invalidateUserSessions(userId: string) {
+  const redis = getRedis();
+  await redis.incr(`auth-version:${userId}`);
+  await redis.del(`refresh:${userId}`);
+}
+
 export async function register(data: {
   name: string;
   email: string;
@@ -42,12 +48,15 @@ export async function login(email: string, password: string, mfaCode?: string) {
     if (!isValid) throw new AppError('Invalid MFA code', 401);
   }
 
-  const payload = { id: user.id, role: user.role, email: user.email };
+  // Keep the token version across sign-ins so password changes can revoke every session.
+  const redis = getRedis();
+  const versionValue = await redis.get(`auth-version:${user.id}`);
+  const tokenVersion = versionValue === null ? 0 : Number(versionValue);
+  if (!Number.isSafeInteger(tokenVersion)) throw new AppError('Unable to start a secure session', 500);
+
+  const payload = { id: user.id, role: user.role, email: user.email, tokenVersion };
   const accessToken = signToken(payload);
   const refreshToken = signRefreshToken(payload);
-
-  // Store refresh token in Redis
-  const redis = getRedis();
   await redis.setex(`refresh:${user.id}`, 30 * 24 * 3600, refreshToken);
 
   return {
@@ -60,10 +69,15 @@ export async function login(email: string, password: string, mfaCode?: string) {
 export async function refreshAccessToken(token: string) {
   const payload = verifyRefreshToken(token);
   const redis = getRedis();
+  const versionValue = await redis.get(`auth-version:${payload.id}`);
+  const currentVersion = versionValue === null ? 0 : Number(versionValue);
+  if (!Number.isSafeInteger(currentVersion) || (payload.tokenVersion ?? 0) !== currentVersion) {
+    throw new AppError('Invalid refresh token', 401);
+  }
   const stored = await redis.get(`refresh:${payload.id}`);
   if (stored !== token) throw new AppError('Invalid refresh token', 401);
 
-  const newAccess = signToken({ id: payload.id, role: payload.role, email: payload.email });
+  const newAccess = signToken({ id: payload.id, role: payload.role, email: payload.email, tokenVersion: currentVersion });
   return { accessToken: newAccess };
 }
 
@@ -107,6 +121,7 @@ export async function resetPassword(token: string, newPassword: string) {
     data: { password: hash, resetToken: null, resetTokenExpires: null },
   });
   if (updated.count !== 1) throw new AppError('Invalid or expired reset token', 400);
+  await invalidateUserSessions(user.id);
 }
 
 export async function changePassword(userId: string, currentPassword: string, newPassword: string) {
@@ -116,6 +131,7 @@ export async function changePassword(userId: string, currentPassword: string, ne
 
   const hash = await bcrypt.hash(newPassword, 12);
   await prisma.user.update({ where: { id: userId }, data: { password: hash } });
+  await invalidateUserSessions(userId);
 }
 
 export async function enableMFA(userId: string) {

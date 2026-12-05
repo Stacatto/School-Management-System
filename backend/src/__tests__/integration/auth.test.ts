@@ -14,6 +14,7 @@ jest.mock('../../config/database', () => {
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
     },
   };
   return { __esModule: true, default: mockPrisma };
@@ -21,15 +22,25 @@ jest.mock('../../config/database', () => {
 
 jest.mock('../../utils/email', () => ({ sendEmail: jest.fn().mockResolvedValue(undefined) }));
 
-jest.mock('../../config/redis', () => ({
-  getRedis: () => ({
-    get: jest.fn().mockResolvedValue(null),
+jest.mock('../../config/redis', () => {
+  let sessionVersion = 0;
+  const redis = {
+    get: jest.fn(async (key: string) => {
+      if (key.startsWith('blacklist:')) return null;
+      if (key.startsWith('auth-version:')) return String(sessionVersion);
+      return null;
+    }),
     setex: jest.fn().mockResolvedValue('OK'),
     del: jest.fn().mockResolvedValue(1),
-  }),
-}));
+    incr: jest.fn(async () => ++sessionVersion),
+    resetSessionVersion: () => { sessionVersion = 0; },
+  };
+  return { getRedis: () => redis, __mockRedis: redis };
+});
 
 import prisma from '../../config/database';
+const mockRedis = (require('../../config/redis') as any).__mockRedis;
+beforeEach(() => mockRedis.resetSessionVersion());
 
 const mockPrisma = prisma as any;
 
@@ -203,6 +214,36 @@ describe('password reset token handling', () => {
       where: expect.objectContaining({ id: 'user-1', resetToken: tokenHash }),
       data: expect.objectContaining({ resetToken: null, resetTokenExpires: null }),
     }));
+    expect(mockRedis.incr).toHaveBeenCalledWith('auth-version:user-1');
+    expect(mockRedis.del).toHaveBeenCalledWith('refresh:user-1');
+
+    const oldAccessToken = signToken({ id: 'user-1', role: 'STUDENT', email: 'user@test.com' });
+    const oldSession = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${oldAccessToken}`);
+    expect(oldSession.status).toBe(401);
+  });
+
+  it('revokes existing sessions after a password change', async () => {
+    mockPrisma.user.findUniqueOrThrow.mockResolvedValue({
+      id: 'user-1',
+      password: bcrypt.hashSync('Current-password-2026', 10),
+    });
+    const oldAccessToken = signToken({ id: 'user-1', role: 'STUDENT', email: 'user@test.com' });
+
+    const res = await request(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${oldAccessToken}`)
+      .send({ currentPassword: 'Current-password-2026', newPassword: 'New-password-2026-strong' });
+
+    expect(res.status).toBe(200);
+    expect(mockRedis.incr).toHaveBeenCalledWith('auth-version:user-1');
+    expect(mockRedis.del).toHaveBeenCalledWith('refresh:user-1');
+
+    const oldSession = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${oldAccessToken}`);
+    expect(oldSession.status).toBe(401);
   });
 
   it('rejects malformed tokens before looking up an account', async () => {

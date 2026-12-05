@@ -4,11 +4,12 @@ export interface JwtPayload {
   id: string;
   role: string;
   email: string;
+  tokenVersion?: number;
 }
 
 export function signToken(payload: JwtPayload): string {
   return jwt.sign(payload, process.env.JWT_SECRET!, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    expiresIn: process.env.JWT_EXPIRES_IN || '15m',
   } as jwt.SignOptions);
 }
 
