@@ -145,7 +145,7 @@ jobs:
           name: schoolms-database-backup-${{ github.run_id }}
           path: ${{ steps.encrypt.outputs.encrypted_path }}
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
 
       - name: Record backup result
         if: steps.configuration.outputs.ready == 'true'
@@ -159,7 +159,7 @@ jobs:
             echo
             echo "- PostgreSQL major version: ${SERVER_MAJOR}"
             echo "- The dump restored into a temporary database."
-            echo "- The verified backup artifact is encrypted and retained for 30 days."
+            echo "- The verified backup artifact is encrypted and retained for up to 90 days."
             echo "- Artifact: [schoolms-database-backup-${RUN_ID}](../../actions/runs/${RUN_ID})"
             echo
             echo "This short-term artifact complements the database provider's point-in-time recovery; it is not a long-term archive."

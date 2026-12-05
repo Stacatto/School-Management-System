@@ -13,7 +13,9 @@ Before it can create a backup, add these repository secrets in **Settings → Se
 
 The workflow reads the live database and creates a compressed `pg_dump`. It restores that dump into a temporary PostgreSQL instance of the same major version, checks that the restored database has tables, encrypts the dump with AES-256, verifies the encrypted copy, and uploads only the encrypted file. The temporary database is removed when the run finishes. If either secret is missing, the run summary says that no backup was created.
 
-GitHub keeps each encrypted artifact for 30 days. Treat workflow access as sensitive because repository collaborators who can run or change workflows may affect backup handling. This rolling artifact is a short-term, off-provider recovery copy, not a long-term archive. Before a school pilot with real records, choose an approved off-site retention destination and retention period with the school.
+By default, the workflow now requests 90 days of retention for each encrypted artifact. This is the maximum available for a public GitHub repository; repository or organization policy may impose a lower cap. To confirm or adjust the repository limit, open **Settings → Actions → General → Artifact and log retention**, set it to **90 days**, and save. The workflow's `retention-days: 90` setting applies to new artifacts only. Existing artifacts keep their original expiry date, so this does not extend backups already created.
+
+A public repository cannot keep these workflow artifacts longer than 90 days. For retention beyond 90 days, copy each encrypted artifact to a separately approved off-site storage service with a retention/lifecycle policy (for example, an S3-compatible object store). Configure that destination's access and retention, then add a workflow upload step using short-lived credentials or repository secrets. Keep the encryption key separately in the school's password vault; never store it beside the backup. Choose the provider, retention period, and budget with the school before using real student data. Until an external destination is configured and verified, GitHub artifacts are only a rolling 90-day recovery copy.
 
 ## Live readiness check
 
@@ -37,7 +39,7 @@ Neon describes point-in-time restore in its [restore guide](https://neon.com/blo
 
 ## Restore an encrypted GitHub artifact
 
-Use this for recovery beyond the provider's restore window or if the provider account is unavailable. Download the encrypted artifact from the successful **Database Backup and Restore Check** workflow run. Decrypt it using the key held in the password vault, then restore it into a new, isolated PostgreSQL database of the same major version. The workflow's temporary restore check demonstrates that the archive can be opened and imported.
+Use this for recovery beyond the provider's restore window or if the provider account is unavailable. Download the encrypted artifact from the successful **Database Backup and Restore Check** workflow run. Decrypt it using the key held in the password vault, then restore it into a new, isolated PostgreSQL database of the same major version. The workflow's temporary restore check demonstrates that the dump imports into an isolated database; it also decrypts the encrypted copy and compares it byte-for-byte with the tested dump.
 
 Do not restore an artifact directly over the live database as a first step. Validate the recovered records and schema in isolation, preserve the current database state, and plan any production cutover with the school's system owner.
 
