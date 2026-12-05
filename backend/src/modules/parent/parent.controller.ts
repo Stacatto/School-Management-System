@@ -95,8 +95,9 @@ export async function getChildAssignments(req: AuthRequest, res: Response, next:
   try {
     const student = await getAccessibleChild(req, req.params.studentId);
     if (!student) return sendError(res, 'Student not found for this parent account', 404);
+    if (!student.classId) return sendSuccess(res, []);
     const assignments = await prisma.assignment.findMany({
-      where: { classId: student.classId ?? undefined },
+      where: { classId: student.classId },
       include: {
         subject: true,
         submissions: { where: { studentId: req.params.studentId } },
@@ -111,8 +112,9 @@ export async function getChildTimetable(req: AuthRequest, res: Response, next: N
   try {
     const student = await getAccessibleChild(req, req.params.studentId);
     if (!student) return sendError(res, 'Student not found for this parent account', 404);
+    if (!student.classId) return sendSuccess(res, []);
     const timetable = await prisma.timetableSlot.findMany({
-      where: { classId: student.classId ?? undefined },
+      where: { classId: student.classId },
       include: { subject: true, teacher: { include: { user: { select: { name: true } } } } },
       orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
     });
