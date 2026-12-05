@@ -16,6 +16,43 @@ const refreshCookieOptions = {
   maxAge: 30 * 24 * 60 * 60 * 1000,
 };
 
+function oauthStateCookie(provider: 'google' | 'microsoft') {
+  return {
+    name: `sms_oauth_${provider}_state`,
+    options: {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax' as const,
+      path: `/api/v1/auth/oauth/${provider}`,
+      maxAge: 10 * 60 * 1000,
+    },
+  };
+}
+
+function readCookie(req: Request, name: string) {
+  const cookie = req.headers.cookie
+    ?.split(';')
+    .map(part => part.trim())
+    .find(part => part.startsWith(`${name}=`));
+  return cookie ? cookie.slice(name.length + 1) : undefined;
+}
+
+function consumeOAuthState(
+  req: Request,
+  res: Response,
+  provider: 'google' | 'microsoft',
+  receivedState: unknown,
+) {
+  const cookie = oauthStateCookie(provider);
+  const expectedState = readCookie(req, cookie.name);
+  res.clearCookie(cookie.name, cookie.options);
+
+  if (typeof receivedState !== 'string' || !expectedState) return false;
+  const expected = Buffer.from(expectedState);
+  const received = Buffer.from(receivedState);
+  return expected.length === received.length && crypto.timingSafeEqual(expected, received);
+}
+
 // ─── Google OAuth 2.0 ────────────────────────────────────────────────────────
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID!;
@@ -23,7 +60,9 @@ const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET!;
 const GOOGLE_REDIRECT_URI = `${process.env.BACKEND_URL}/api/v1/auth/oauth/google/callback`;
 
 router.get('/google', (_req: Request, res: Response) => {
-  const state = crypto.randomBytes(16).toString('hex');
+  const state = crypto.randomBytes(32).toString('hex');
+  const cookie = oauthStateCookie('google');
+  res.cookie(cookie.name, state, cookie.options);
   const params = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
     redirect_uri: GOOGLE_REDIRECT_URI,
@@ -37,8 +76,10 @@ router.get('/google', (_req: Request, res: Response) => {
 });
 
 router.get('/google/callback', async (req: Request, res: Response) => {
-  const { code } = req.query;
-  if (!code) return res.redirect(`${process.env.FRONTEND_URL}/login?error=oauth_failed`);
+  const { code, state } = req.query;
+  if (typeof code !== 'string' || !consumeOAuthState(req, res, 'google', state)) {
+    return res.redirect(`${process.env.FRONTEND_URL}/login?error=oauth_failed`);
+  }
 
   try {
     // Exchange code for tokens
@@ -102,19 +143,25 @@ const MS_TENANT_ID = process.env.MS_TENANT_ID || 'common';
 const MS_REDIRECT_URI = `${process.env.BACKEND_URL}/api/v1/auth/oauth/microsoft/callback`;
 
 router.get('/microsoft', (_req: Request, res: Response) => {
+  const state = crypto.randomBytes(32).toString('hex');
+  const cookie = oauthStateCookie('microsoft');
+  res.cookie(cookie.name, state, cookie.options);
   const params = new URLSearchParams({
     client_id: MS_CLIENT_ID,
     redirect_uri: MS_REDIRECT_URI,
     response_type: 'code',
     scope: 'openid email profile User.Read',
     response_mode: 'query',
+    state,
   });
   res.redirect(`https://login.microsoftonline.com/${MS_TENANT_ID}/oauth2/v2.0/authorize?${params}`);
 });
 
 router.get('/microsoft/callback', async (req: Request, res: Response) => {
-  const { code } = req.query;
-  if (!code) return res.redirect(`${process.env.FRONTEND_URL}/login?error=oauth_failed`);
+  const { code, state } = req.query;
+  if (typeof code !== 'string' || !consumeOAuthState(req, res, 'microsoft', state)) {
+    return res.redirect(`${process.env.FRONTEND_URL}/login?error=oauth_failed`);
+  }
 
   try {
     const tokenRes = await axios.post(
