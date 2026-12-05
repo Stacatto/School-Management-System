@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import axios from 'axios';
 import prisma from '../../config/database';
-import { signToken, signRefreshToken } from '../../utils/jwt';
+import { signRefreshToken } from '../../utils/jwt';
 import { getRedis } from '../../config/redis';
 import { sendError } from '../../utils/apiResponse';
 
@@ -11,7 +11,7 @@ const router = Router();
 const refreshCookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' as const : 'lax' as const,
   path: '/api/v1/auth',
   maxAge: 30 * 24 * 60 * 60 * 1000,
 };
@@ -81,7 +81,6 @@ router.get('/google/callback', async (req: Request, res: Response) => {
     }
 
     const payload = { id: user.id, role: user.role, email: user.email };
-    const accessToken = signToken(payload);
     const refreshToken = signRefreshToken(payload);
 
     const redis = getRedis();
@@ -152,7 +151,6 @@ router.get('/microsoft/callback', async (req: Request, res: Response) => {
     }
 
     const payload = { id: user.id, role: user.role, email: user.email };
-    const accessToken = signToken(payload);
     const refreshToken = signRefreshToken(payload);
     const redis = getRedis();
     await redis.setex(`refresh:${user.id}`, 30 * 24 * 3600, refreshToken);
