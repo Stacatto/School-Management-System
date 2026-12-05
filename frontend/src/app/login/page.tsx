@@ -69,9 +69,11 @@ export default function LoginPage() {
   const onSubmit = async (data: FormData) => {
     setLoading(true);
     try {
-      const res = await api.post('/auth/login', data);
-      const { user, accessToken, refreshToken } = res.data.data;
-      setAuth(user, accessToken, refreshToken);
+      const res = await api.post('/auth/login', data, {
+        headers: { 'X-Auth-Transport': 'cookie' },
+      });
+      const { user, accessToken } = res.data.data;
+      setAuth(user, accessToken);
       const routes: Record<string, string> = {
         ADMIN: '/admin/dashboard', TEACHER: '/teacher/dashboard',
         STUDENT: '/student/dashboard', PARENT: '/parent/dashboard',

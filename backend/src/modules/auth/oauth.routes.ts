@@ -2,11 +2,19 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import axios from 'axios';
 import prisma from '../../config/database';
-import { signToken, signRefreshToken } from '../../utils/jwt';
+import { signRefreshToken } from '../../utils/jwt';
 import { getRedis } from '../../config/redis';
 import { sendError } from '../../utils/apiResponse';
 
 const router = Router();
+
+const refreshCookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' as const : 'lax' as const,
+  path: '/api/v1/auth',
+  maxAge: 30 * 24 * 60 * 60 * 1000,
+};
 
 // ─── Google OAuth 2.0 ────────────────────────────────────────────────────────
 
@@ -73,16 +81,13 @@ router.get('/google/callback', async (req: Request, res: Response) => {
     }
 
     const payload = { id: user.id, role: user.role, email: user.email };
-    const accessToken = signToken(payload);
     const refreshToken = signRefreshToken(payload);
 
     const redis = getRedis();
     await redis.setex(`refresh:${user.id}`, 30 * 24 * 3600, refreshToken);
 
-    // Redirect to frontend with tokens in query (frontend stores them)
-    res.redirect(
-      `${process.env.FRONTEND_URL}/oauth-callback?accessToken=${accessToken}&refreshToken=${refreshToken}&role=${user.role}`
-    );
+    res.cookie('sms_refresh', refreshToken, refreshCookieOptions);
+    res.redirect(`${process.env.FRONTEND_URL}/oauth-callback`);
   } catch (err) {
     console.error('OAuth error', err);
     res.redirect(`${process.env.FRONTEND_URL}/login?error=oauth_failed`);
@@ -146,14 +151,12 @@ router.get('/microsoft/callback', async (req: Request, res: Response) => {
     }
 
     const payload = { id: user.id, role: user.role, email: user.email };
-    const accessToken = signToken(payload);
     const refreshToken = signRefreshToken(payload);
     const redis = getRedis();
     await redis.setex(`refresh:${user.id}`, 30 * 24 * 3600, refreshToken);
 
-    res.redirect(
-      `${process.env.FRONTEND_URL}/oauth-callback?accessToken=${accessToken}&refreshToken=${refreshToken}&role=${user.role}`
-    );
+    res.cookie('sms_refresh', refreshToken, refreshCookieOptions);
+    res.redirect(`${process.env.FRONTEND_URL}/oauth-callback`);
   } catch (err) {
     console.error('MS OAuth error', err);
     res.redirect(`${process.env.FRONTEND_URL}/login?error=oauth_failed`);

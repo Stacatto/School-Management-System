@@ -17,14 +17,11 @@ api.interceptors.response.use(
     const original = error.config;
     if (error.response?.status === 401 && !original._retry) {
       original._retry = true;
-      const refreshToken = useAuthStore.getState().refreshToken;
-      if (!refreshToken) {
-        useAuthStore.getState().clearAuth();
-        window.location.href = '/login';
-        return Promise.reject(error);
-      }
       try {
-        const res = await axios.post(`${BASE_URL}/auth/refresh`, { refreshToken });
+        const res = await axios.post(`${BASE_URL}/auth/refresh`, {}, {
+          withCredentials: true,
+          headers: { 'X-Auth-Transport': 'cookie' },
+        });
         const { accessToken } = res.data.data;
         useAuthStore.setState({ accessToken });
         original.headers.Authorization = `Bearer ${accessToken}`;
