@@ -37,6 +37,17 @@ Neon's Free plan currently advertises a six-hour Instant Restore window, subject
 
 Neon describes point-in-time restore in its [restore guide](https://neon.com/blog/announcing-point-in-time-restore). For a dropped table or a small set of records, first recover to an isolated branch and copy only the needed data where possible; a full rewind may discard valid later work.
 
+## Run a supervised artifact restore drill
+
+After the backup workflow creates an encrypted artifact, run the separate **Database Restore Drill** workflow to test recovery from the stored artifact itself:
+
+1. Open **Actions → Database Backup and Restore Check** and open the successful run that created the artifact. Copy the numeric workflow run ID from the run page URL.
+2. Open **Actions → Database Restore Drill → Run workflow**. Select the `main` branch and enter that backup run ID.
+3. Run the drill and wait for the job to finish. It downloads the artifact from the selected run, decrypts it with `SCHOOLMS_BACKUP_ENCRYPTION_KEY`, reads the PostgreSQL major version from the archive, and restores it into a temporary database on the GitHub runner.
+4. Confirm the run succeeds and its summary reports restored public tables. The temporary database is removed when the job ends. The drill does not connect to or change the live database.
+
+The selected artifact must still be within its retention period, and the current encryption key must match the key used to create it. Keep the key in the approved password vault and do not put it in workflow inputs, logs, screenshots, or chat. Record the backup run ID, restore drill run ID, date, and result in the school's recovery record.
+
 ## Restore an encrypted GitHub artifact
 
 Use this for recovery beyond the provider's restore window or if the provider account is unavailable. Download the encrypted artifact from the successful **Database Backup and Restore Check** workflow run. Decrypt it using the key held in the password vault, then restore it into a new, isolated PostgreSQL database of the same major version. The workflow's temporary restore check demonstrates that the dump imports into an isolated database; it also decrypts the encrypted copy and compares it byte-for-byte with the tested dump.

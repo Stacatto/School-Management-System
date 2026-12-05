@@ -1,0 +1,143 @@
+name: Database Restore Drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_run_id:
+        description: GitHub Actions run ID that created the encrypted database backup
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: schoolms-database-restore-drill
+  cancel-in-progress: false
+
+jobs:
+  restore-artifact:
+    name: Restore encrypted artifact into an isolated database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SCHOOLMS_BACKUP_ENCRYPTION_KEY: ${{ secrets.SCHOOLMS_BACKUP_ENCRYPTION_KEY }}
+    steps:
+      - name: Validate restore inputs
+        shell: bash
+        env:
+          BACKUP_RUN_ID: ${{ inputs.backup_run_id }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SCHOOLMS_BACKUP_ENCRYPTION_KEY" ]]; then
+            echo "SCHOOLMS_BACKUP_ENCRYPTION_KEY is not configured." >&2
+            exit 1
+          fi
+          if [[ ! "$BACKUP_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "Enter the numeric GitHub Actions run ID that created the backup." >&2
+            exit 1
+          fi
+
+      - name: Download the encrypted backup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: schoolms-database-backup-${{ inputs.backup_run_id }}
+          path: ${{ runner.temp }}/encrypted-backup
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.backup_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Decrypt and inspect the backup
+        id: backup
+        shell: bash
+        env:
+          BACKUP_RUN_ID: ${{ inputs.backup_run_id }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          encrypted_file="$(find "$RUNNER_TEMP/encrypted-backup" -maxdepth 1 -type f -name '*.gpg' -print -quit)"
+          if [[ -z "$encrypted_file" ]]; then
+            echo "The selected run does not contain the expected encrypted backup." >&2
+            exit 1
+          fi
+
+          dump_path="$RUNNER_TEMP/schoolms-restore-drill.dump"
+          printf '%s' "$SCHOOLMS_BACKUP_ENCRYPTION_KEY" | \
+            gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 0 \
+              --decrypt --output "$dump_path" "$encrypted_file"
+          if [[ ! -s "$dump_path" ]]; then
+            echo "Decryption produced an empty database dump." >&2
+            exit 1
+          fi
+
+          header="$(docker run --rm -v "$RUNNER_TEMP:/backup:ro" postgres:18-alpine \
+            pg_restore --list "/backup/$(basename "$dump_path")")"
+          server_major="$(printf '%s\n' "$header" | sed -nE 's/^; Dumped from database version: ([0-9]+)(\..*)?$/\1/p' | head -n 1)"
+          if [[ ! "$server_major" =~ ^[0-9]+$ ]]; then
+            echo "Could not determine the PostgreSQL major version from the archive." >&2
+            exit 1
+          fi
+
+          echo "dump_path=$dump_path" >> "$GITHUB_OUTPUT"
+          echo "server_major=$server_major" >> "$GITHUB_OUTPUT"
+          echo "backup_run_id=$BACKUP_RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Restore into a temporary PostgreSQL database
+        shell: bash
+        env:
+          SERVER_MAJOR: ${{ steps.backup.outputs.server_major }}
+          DUMP_PATH: ${{ steps.backup.outputs.dump_path }}
+        run: |
+          set -euo pipefail
+          set +x
+
+          docker run -d --name schoolms-restore-drill --network host \
+            -e POSTGRES_PASSWORD=restore-drill-only \
+            -e POSTGRES_DB=schoolms_restore_drill \
+            "postgres:${SERVER_MAJOR}-alpine" >/dev/null
+
+          ready=false
+          for attempt in $(seq 1 30); do
+            if docker run --rm --network host "postgres:${SERVER_MAJOR}-alpine" \
+              pg_isready -q -h 127.0.0.1 -p 5432 -U postgres; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            echo "The temporary PostgreSQL instance did not become ready." >&2
+            exit 1
+          fi
+
+          docker run --rm --network host -v "$RUNNER_TEMP:/backup:ro" \
+            "postgres:${SERVER_MAJOR}-alpine" \
+            pg_restore --exit-on-error --no-owner --no-acl \
+              --dbname=postgresql://postgres:restore-drill-only@127.0.0.1:5432/schoolms_restore_drill \
+              "/backup/$(basename "$DUMP_PATH")"
+
+          table_count="$(docker run --rm --network host "postgres:${SERVER_MAJOR}-alpine" \
+            psql -X -qAt \
+              --dbname=postgresql://postgres:restore-drill-only@127.0.0.1:5432/schoolms_restore_drill \
+              -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
+          if [[ ! "$table_count" =~ ^[0-9]+$ || "$table_count" -lt 1 ]]; then
+            echo "The restored database contains no public tables." >&2
+            exit 1
+          fi
+
+          {
+            echo "## Isolated database restore drill passed"
+            echo
+            echo "- Backup run: ${{ inputs.backup_run_id }}"
+            echo "- PostgreSQL major version: ${SERVER_MAJOR}"
+            echo "- Restored public tables: ${table_count}"
+            echo "- Restore target: temporary PostgreSQL database on this runner."
+            echo "- The temporary database is removed when this job ends."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary restore database
+        if: always()
+        shell: bash
+        run: docker rm -f schoolms-restore-drill >/dev/null 2>&1 || true
