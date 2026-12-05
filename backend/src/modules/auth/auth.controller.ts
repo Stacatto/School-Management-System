@@ -14,7 +14,7 @@ export async function register(req: Request, res: Response, next: NextFunction) 
 const refreshCookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
+  sameSite: process.env.NODE_ENV === 'production' ? 'none' as const : 'lax' as const,
   path: '/api/v1/auth',
   maxAge: 30 * 24 * 60 * 60 * 1000,
 };
@@ -55,7 +55,7 @@ export async function logout(req: AuthRequest, res: Response, next: NextFunction
     res.clearCookie('sms_refresh', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
       path: '/api/v1/auth',
     });
     return sendSuccess(res, null, 'Logged out successfully');
