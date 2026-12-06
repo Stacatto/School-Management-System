@@ -49,6 +49,10 @@ export default function FeePaymentVerificationPage() {
             params: transactionId ? { transactionId, txRef } : { txRef },
           });
           const paymentStatus = response.data.data?.status;
+          if (paymentStatus === 'PAID') {
+            setResult({ state: 'success', message: 'Payment verified. Your child’s fee balance has been updated.' });
+            return;
+          }
           if (paymentStatus === 'FAILED' || cancelled) {
             setResult({ state: 'cancelled', message: 'Checkout was not completed. No fee balance was changed.' });
             return;
