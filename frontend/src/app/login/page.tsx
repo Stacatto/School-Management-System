@@ -283,6 +283,9 @@ export default function LoginPage() {
                     required
                   />
                   {mfaError && <p id="mfa-error" role="alert" className="text-red-500 text-xs mt-1">{mfaError}</p>}
+                  <Link href="/recover-mfa" className="mt-2 inline-block text-xs font-medium text-primary-600 hover:underline">
+                    Lost access to your authenticator?
+                  </Link>
                 </div>
               )}
 

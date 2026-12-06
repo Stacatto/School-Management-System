@@ -49,3 +49,16 @@ export const mfaSetupSchema = z.object({
     restart: z.boolean().optional(),
   }),
 });
+
+export const mfaRecoveryRequestSchema = z.object({
+  body: z.object({
+    email: z.string().email().max(254),
+  }),
+});
+
+export const mfaRecoveryCompleteSchema = z.object({
+  body: z.object({
+    token: z.string().regex(/^[a-f0-9]{64}$/i),
+    password: z.string().min(1).max(100),
+  }),
+});

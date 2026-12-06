@@ -116,6 +116,7 @@ export default function ParentLoginPage() {
                 />
               </label>
             )}
+            {mfaRequired && <Link href="/recover-mfa" className="block -mt-2 text-xs font-medium text-violet-700 hover:underline">Lost access to your authenticator?</Link>}
 
             {error && <p id="parent-login-error" role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
