@@ -69,6 +69,20 @@ export async function forgotPassword(req: Request, res: Response, next: NextFunc
   } catch (err) { next(err); }
 }
 
+export async function requestMFARecovery(req: Request, res: Response, next: NextFunction) {
+  try {
+    await authService.requestMFARecovery(req.body.email);
+    return sendSuccess(res, null, 'If an account with two-factor authentication exists, a recovery link has been sent');
+  } catch (err) { next(err); }
+}
+
+export async function completeMFARecovery(req: Request, res: Response, next: NextFunction) {
+  try {
+    await authService.completeMFARecovery(req.body.token, req.body.password);
+    return sendSuccess(res, null, 'Two-factor authentication reset. Sign in and set it up again.');
+  } catch (err) { next(err); }
+}
+
 export async function resetPassword(req: Request, res: Response, next: NextFunction) {
   try {
     await authService.resetPassword(req.body.token, req.body.newPassword);
