@@ -96,7 +96,7 @@ export default function ParentLoginPage() {
                   maxLength={6}
                   required
                   value={mfaCode}
-                  onChange={event => setMfaCode(event.target.value.replace(/\\D/g, '').slice(0, 6))}
+                  onChange={event => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="Enter your 6-digit code"
                   aria-describedby={error ? 'parent-login-error' : undefined}
                 />
