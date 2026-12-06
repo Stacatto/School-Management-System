@@ -4,6 +4,7 @@ import prisma from '../../config/database';
 import { sendSuccess, sendPaginated, sendError } from '../../utils/apiResponse';
 import { notifyUsers } from '../../utils/inAppNotifications';
 import { canReadClass, getReadableClassIds } from '../classes/class.access';
+import { AssignmentFileError, deleteAssignmentFile, getAssignmentFile, isPrivateAssignmentFileKey, sanitizeAssignmentFilename, storeAssignmentFile, validateAssignmentFile } from './assignment-files';
 
 export async function list(req: AuthRequest, res: Response, next: NextFunction) {
   try {
@@ -51,7 +52,11 @@ export async function list(req: AuthRequest, res: Response, next: NextFunction) 
       }),
       prisma.assignment.count({ where }),
     ]);
-    const scopedAssignments: any[] = studentId ? assignments.map((assignment: any) => ({ ...assignment, mySubmission: assignment.submissions[0] ?? null, submitted: Boolean(assignment.submissions[0]?.submittedAt) })) : assignments;
+    const scopedAssignments: any[] = studentId ? assignments.map((assignment: any) => {
+      const { submissions = [], ...visibleAssignment } = assignment;
+      const mySubmission = submissions[0] ?? null;
+      return { ...visibleAssignment, mySubmission: mySubmission ? safeSubmission(mySubmission) : null, submitted: Boolean(mySubmission?.submittedAt) };
+    }) : assignments;
     return sendPaginated(res, scopedAssignments, total, page, limit);
   } catch (err) { next(err); }
 }
@@ -152,22 +157,51 @@ export async function remove(req: AuthRequest, res: Response, next: NextFunction
 }
 
 export async function submit(req: AuthRequest, res: Response, next: NextFunction) {
+  let storedFile: Awaited<ReturnType<typeof storeAssignmentFile>> | undefined;
   try {
-    const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
-    if (!student) return sendSuccess(res, null, 'Student not found', 404);
+    const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { id: true, classId: true } });
+    if (!student) return sendError(res, 'Student not found', 404);
     const assignment = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { id: true, classId: true } });
-    const enrolledStudent = await prisma.student.findUnique({ where: { id: student.id }, select: { classId: true } });
-    if (!assignment || !enrolledStudent || assignment.classId !== enrolledStudent.classId) return sendError(res, 'Assignment not found for your class', 404);
-    if (typeof req.body.content !== 'string' || !req.body.content.trim()) return sendError(res, 'Enter your submission before saving', 400);
-    if (req.body.content.length > 10000) return sendError(res, 'Submission text must be 10,000 characters or less', 400);
+    if (!assignment || !student.classId || assignment.classId !== student.classId) return sendError(res, 'Assignment not found for your class', 404);
 
-    const submission = await prisma.assignmentSubmission.upsert({
-      where: { assignmentId_studentId: { assignmentId: req.params.id, studentId: student.id } },
-      update: { content: req.body.content.trim(), submittedAt: new Date() },
-      create: { assignmentId: req.params.id, studentId: student.id, content: req.body.content.trim(), submittedAt: new Date() },
+    const content = typeof req.body.content === 'string' ? req.body.content.trim() : '';
+    if (content.length > 10000) return sendError(res, 'Submission text must be 10,000 characters or less', 400);
+    if (!content && !req.file) return sendError(res, 'Add written work or attach a file before submitting', 400);
+    if (req.file) validateAssignmentFile(req.file);
+
+    const existing = await prisma.assignmentSubmission.findUnique({
+      where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: student.id } },
+      select: { id: true, fileUrl: true, score: true, gradedAt: true },
     });
-    return sendSuccess(res, submission, 'Submitted');
-  } catch (err) { next(err); }
+    if (existing?.score != null || existing?.gradedAt) return sendError(res, 'This submission has already been graded. Ask your teacher to reopen it before changing your work.', 409);
+
+    if (req.file) storedFile = await storeAssignmentFile(req.file, assignment.id, student.id);
+    const submission = await prisma.assignmentSubmission.upsert({
+      where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: student.id } },
+      update: {
+        content: content || null,
+        submittedAt: new Date(),
+        ...(storedFile ? { fileUrl: storedFile.key } : {}),
+      },
+      create: {
+        assignmentId: assignment.id,
+        studentId: student.id,
+        content: content || null,
+        fileUrl: storedFile?.key ?? null,
+        submittedAt: new Date(),
+      },
+    });
+    if (storedFile && existing?.fileUrl && isPrivateAssignmentFileKey(existing.fileUrl)) {
+      try { await deleteAssignmentFile(existing.fileUrl); } catch { console.error('Could not remove replaced assignment submission file'); }
+    }
+    return sendSuccess(res, safeSubmission(submission), 'Submitted');
+  } catch (err) {
+    if (storedFile) {
+      try { await deleteAssignmentFile(storedFile.key); } catch { console.error('Could not clean up an assignment file after a failed submission'); }
+    }
+    if (err instanceof AssignmentFileError) return sendError(res, err.message, err.status);
+    next(err);
+  }
 }
 
 export async function listSubmissions(req: AuthRequest, res: Response, next: NextFunction) {
@@ -202,13 +236,59 @@ export async function listSubmissions(req: AuthRequest, res: Response, next: Nex
       .map(s => ({ studentId: s.id, studentName: s.user?.name, admissionNo: s.admissionNo, status: 'PENDING' }));
 
     return sendSuccess(res, {
-      submitted: assignment.submissions,
+      submitted: assignment.submissions.map((submission: any) => safeSubmission(submission)),
       pending,
       totalStudents: allStudents.length,
       submittedCount: assignment.submissions.length,
       pendingCount: pending.length,
     });
   } catch (err) { next(err); }
+}
+
+export async function downloadSubmissionFile(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    const submission = await prisma.assignmentSubmission.findFirst({
+      where: { id: req.params.subId, assignmentId: req.params.id },
+      select: { id: true, studentId: true, fileUrl: true, assignment: { select: { classId: true, subjectId: true } } },
+    });
+    const storageKey = submission?.fileUrl;
+    if (!submission || !isPrivateAssignmentFileKey(storageKey)) return sendError(res, 'Assignment file not found', 404);
+
+    if (req.user!.role === 'STUDENT') {
+      const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
+      if (!student || student.id !== submission.studentId) return sendError(res, 'Assignment file not found', 404);
+    } else if (req.user!.role === 'TEACHER') {
+      if (!(await canManageClass(req.user!.id, submission.assignment.classId, submission.assignment.subjectId))) return sendError(res, 'Assignment file not found', 404);
+    } else if (req.user!.role !== 'ADMIN') {
+      return sendError(res, 'Assignment file not found', 404);
+    }
+
+    const file = await getAssignmentFile(storageKey);
+    const extension = storageKey.split('.').pop()?.toLowerCase();
+    const contentTypes: Record<string, string> = {
+      pdf: 'application/pdf',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+    };
+    const filename = sanitizeAssignmentFilename(file.fileName || 'assignment-submission.' + (extension || 'bin'));
+    const encodedFilename = encodeURIComponent(filename).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
+    res.setHeader('Content-Type', contentTypes[extension || ''] || 'application/octet-stream');
+    res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''" + encodedFilename);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    file.stream.on('error', next);
+    file.stream.pipe(res);
+  } catch (err) {
+    if (err instanceof AssignmentFileError) return sendError(res, err.message, err.status);
+    next(err);
+  }
+}
+
+function safeSubmission(submission: any) {
+  const { fileUrl, ...visible } = submission;
+  return { ...visible, hasFile: isPrivateAssignmentFileKey(fileUrl) };
 }
 
 export async function gradeSubmission(req: AuthRequest, res: Response, next: NextFunction) {
@@ -225,7 +305,7 @@ export async function gradeSubmission(req: AuthRequest, res: Response, next: Nex
       data: { score, feedback: typeof req.body.feedback === 'string' ? req.body.feedback.trim() : null, gradedAt: new Date() },
       include: { student: { include: { user: { select: { name: true } } } } },
     });
-    return sendSuccess(res, submission, 'Graded');
+    return sendSuccess(res, safeSubmission(submission), 'Graded');
   } catch (err) { next(err); }
 }
 

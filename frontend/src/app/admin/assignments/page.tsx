@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { api } from '@/lib/api';
 import { useState } from 'react';
-import { Plus, BookMarked, Clock, CheckCircle2, AlertCircle, FileText, Users, X, ChevronRight, Star, Pencil } from 'lucide-react';
+import { Plus, BookMarked, Clock, CheckCircle2, AlertCircle, FileText, Users, X, ChevronRight, Star, Pencil, Download, Paperclip } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 
 interface Assignment {
@@ -20,13 +20,14 @@ interface Assignment {
   createdBy?: { name: string };
   _count?: { submissions: number };
   submitted?: boolean;
-  mySubmission?: { id: string; content?: string; score?: number; feedback?: string; submittedAt?: string } | null;
+  mySubmission?: { id: string; content?: string; score?: number; feedback?: string; submittedAt?: string; hasFile?: boolean } | null;
 }
 
 interface Submission {
   id: string;
   studentId: string;
   content?: string;
+  hasFile?: boolean;
   score?: number;
   feedback?: string;
   student: { id: string; admissionNo: string; user?: { name: string; avatar?: string } };
@@ -40,6 +41,16 @@ interface SubmissionsData {
   pendingCount: number;
 }
 
+async function downloadAssignmentAttachment(assignmentId: string, submissionId: string) {
+  const response = await api.get(`/assignments/${assignmentId}/submissions/${submissionId}/file`, { responseType: 'blob' });
+  const disposition = response.headers['content-disposition'] as string | undefined;
+  const encoded = disposition?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const filename = encoded ? decodeURIComponent(encoded) : 'assignment-submission';
+  const url = URL.createObjectURL(response.data);
+  const link = document.createElement('a'); link.href = url; link.download = filename; link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function urgency(dueDate: string) {
   const diff = new Date(dueDate).getTime() - Date.now();
   const days = diff / 86400000;
@@ -51,12 +62,21 @@ function urgency(dueDate: string) {
 function SubmissionsPanel({ assignment, onClose }: { assignment: Assignment; onClose: () => void }) {
   const [gradingId, setGradingId] = useState<string | null>(null);
   const [gradeForm, setGradeForm] = useState({ score: '', feedback: '' });
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState('');
   const qc = useQueryClient();
 
   const { data, isLoading } = useQuery<SubmissionsData>({
     queryKey: ['submissions', assignment.id],
     queryFn: () => api.get(`/assignments/${assignment.id}/submissions`).then(r => r.data.data),
   });
+
+  const downloadFile = async (submission: Submission) => {
+    setDownloadingId(submission.id); setDownloadError('');
+    try { await downloadAssignmentAttachment(assignment.id, submission.id); }
+    catch { setDownloadError('Could not download this attachment. Please try again.'); }
+    finally { setDownloadingId(null); }
+  };
 
   const grade = useMutation({
     mutationFn: ({ subId, score, feedback }: { subId: string; score: number; feedback: string }) =>
@@ -78,6 +98,7 @@ function SubmissionsPanel({ assignment, onClose }: { assignment: Assignment; onC
         </div>
 
         <div className="p-6 space-y-6">
+          {downloadError && <p role="alert" className="text-sm text-red-600">{downloadError}</p>}
           {isLoading ? (
             <div className="space-y-3">{[...Array(5)].map((_, i) => <div key={i} className="skeleton h-14 rounded-xl" />)}</div>
           ) : data ? (
@@ -137,6 +158,7 @@ function SubmissionsPanel({ assignment, onClose }: { assignment: Assignment; onC
                           </div>
                         </div>
                         {sub.content && <p className="text-xs text-gray-500 mt-2 line-clamp-2">{sub.content}</p>}
+                        {sub.hasFile && <button className="inline-flex items-center gap-1 text-xs text-primary-600 hover:underline mt-2" disabled={downloadingId === sub.id} onClick={() => downloadFile(sub)}><Download className="w-3 h-3" />{downloadingId === sub.id ? 'Downloading…' : 'Download attachment'}</button>}
                         {sub.feedback && <p className="text-xs text-green-600 mt-1 italic">&quot;{sub.feedback}&quot;</p>}
 
                         {gradingId === sub.id && (
@@ -278,6 +300,9 @@ export default function AssignmentsPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [submissionTarget, setSubmissionTarget] = useState<Assignment | null>(null);
   const [submissionText, setSubmissionText] = useState('');
+  const [submissionFile, setSubmissionFile] = useState<File | null>(null);
+  const [submissionDownloadError, setSubmissionDownloadError] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   const { data, isLoading } = useQuery({
     queryKey: ['assignments'],
@@ -293,8 +318,13 @@ export default function AssignmentsPage() {
   const selectedClass = (classes || []).find((item: any) => item.id === form.classId);
   const classSubjects = selectedClass?.subjects || [];
   const submitWork = useMutation({
-    mutationFn: ({ assignment, content }: { assignment: Assignment; content: string }) => api.post(`/assignments/${assignment.id}/submit`, { content }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['assignments'] }); setSubmissionTarget(null); setSubmissionText(''); },
+    mutationFn: ({ assignment, content, file }: { assignment: Assignment; content: string; file: File | null }) => {
+      const body = new FormData();
+      if (content.trim()) body.append('content', content.trim());
+      if (file) body.append('file', file);
+      return api.post(`/assignments/${assignment.id}/submit`, body, { onUploadProgress: event => { if (event.total) setUploadProgress(Math.round(event.loaded * 100 / event.total)); } });
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['assignments'] }); setSubmissionTarget(null); setSubmissionText(''); setSubmissionFile(null); setUploadProgress(0); },
   });
 
   const save = useMutation({
@@ -401,7 +431,7 @@ export default function AssignmentsPage() {
             {assignments.map(a => (
               <div key={a.id}>
                 <AssignmentCard a={a} role={role} onViewSubmissions={() => setSelectedAssignment(a)} onEdit={() => openEditor(a)} />
-                {role === 'STUDENT' && <button className="btn-primary w-full mt-2" onClick={() => { setSubmissionTarget(a); setSubmissionText(a.mySubmission?.content || ''); submitWork.reset(); }}>{a.submitted ? 'Edit Submission' : 'Submit Work'}</button>}
+                {role === 'STUDENT' && <button className="btn-primary w-full mt-2" onClick={() => { setSubmissionTarget(a); setSubmissionText(a.mySubmission?.content || ''); setSubmissionFile(null); setUploadProgress(0); setSubmissionDownloadError(''); submitWork.reset(); }}>{a.submitted ? 'Edit Submission' : 'Submit Work'}</button>}
               </div>
             ))}
           </div>
@@ -414,7 +444,7 @@ export default function AssignmentsPage() {
       <SubmissionsPanel assignment={selectedAssignment} onClose={() => setSelectedAssignment(null)} />
     )}
 
-    {submissionTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6"><h2 className="text-lg font-semibold mb-2">{submissionTarget.submitted ? 'Update submission' : 'Submit assignment'}</h2><p className="text-sm text-gray-500 mb-4">{submissionTarget.title}</p><textarea className="input resize-y" rows={8} maxLength={10000} value={submissionText} onChange={e => setSubmissionText(e.target.value)} placeholder="Write your response here…" />{submitWork.isError && <p role="alert" className="text-sm text-red-600 mt-2">Couldn’t save your submission. Please try again.</p>}<div className="flex gap-3 mt-5"><button className="btn-secondary flex-1" onClick={() => setSubmissionTarget(null)}>Cancel</button><button className="btn-primary flex-1" disabled={!submissionText.trim() || submitWork.isPending} onClick={() => submitWork.mutate({ assignment: submissionTarget, content: submissionText.trim() })}>{submitWork.isPending ? 'Saving…' : 'Save Submission'}</button></div></div></div>}
+    {submissionTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"><div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6"><h2 className="text-lg font-semibold mb-2">{submissionTarget.submitted ? 'Update submission' : 'Submit assignment'}</h2><p className="text-sm text-gray-500 mb-4">{submissionTarget.title}</p><label className="label" htmlFor="submission-content">Written response (optional if attaching a file)</label><textarea id="submission-content" className="input resize-y" rows={6} maxLength={10000} value={submissionText} onChange={e => setSubmissionText(e.target.value)} placeholder="Write your response here…" /><label className="label mt-4" htmlFor="submission-file">Attach file (PDF, DOCX, PNG, or JPEG; up to 10 MB)</label><input id="submission-file" type="file" accept=".pdf,.docx,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg" onChange={e => setSubmissionFile(e.target.files?.[0] || null)} className="block w-full text-sm" />{submissionTarget.mySubmission?.hasFile && <div className="flex items-center justify-between text-xs text-gray-500 mt-2"><span>A file is currently attached. Selecting a new file replaces it.</span><button className="text-primary-600 underline" onClick={() => { setSubmissionDownloadError(''); downloadAssignmentAttachment(submissionTarget.id, submissionTarget.mySubmission!.id).catch(() => setSubmissionDownloadError('Could not download the current attachment. Please try again.')); }}>Download current file</button></div>}{submissionDownloadError && <p role="alert" className="text-xs text-red-600 mt-2">{submissionDownloadError}</p>}{submissionFile && <p className="text-xs text-gray-600 mt-2"><Paperclip className="w-3 h-3 inline" /> {submissionFile.name} · {(submissionFile.size / 1024 / 1024).toFixed(2)} MB <button className="text-primary-600 underline ml-2" onClick={() => setSubmissionFile(null)}>Remove</button></p>}{submissionFile && submissionFile.size > 10 * 1024 * 1024 && <p role="alert" className="text-sm text-red-600 mt-2">Choose a file that is 10 MB or smaller.</p>}{submitWork.isError && <p role="alert" className="text-sm text-red-600 mt-2">{(submitWork.error as any)?.response?.data?.message || 'Couldn’t save your submission. Please try again.'}</p>}{submitWork.isPending && <p className="text-xs text-gray-500 mt-2">Uploading… {uploadProgress}%</p>}<div className="flex gap-3 mt-5"><button className="btn-secondary flex-1" disabled={submitWork.isPending} onClick={() => setSubmissionTarget(null)}>Cancel</button><button className="btn-primary flex-1" disabled={(!submissionText.trim() && !submissionFile) || (submissionFile?.size ?? 0) > 10 * 1024 * 1024 || submitWork.isPending || Boolean(submissionTarget.mySubmission?.score != null)} onClick={() => submitWork.mutate({ assignment: submissionTarget, content: submissionText, file: submissionFile })}>{submitWork.isPending ? 'Uploading…' : 'Save Submission'}</button></div>{submissionTarget.mySubmission?.score != null && <p className="text-xs text-amber-700 mt-3">This work has been graded and can no longer be edited.</p>}</div></div>}
 
     {/* Create / edit modal */}
     {showAdd && (
