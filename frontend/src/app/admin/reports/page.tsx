@@ -6,6 +6,7 @@ import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { reportsAPI } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { BarChart3, TrendingUp, Users, DollarSign } from 'lucide-react';
+import { useAuthStore } from '@/store/authStore';
 
 type ReportTab = 'academic' | 'attendance' | 'financial';
 
@@ -13,6 +14,8 @@ export default function ReportsPage() {
   const [tab, setTab] = useState<ReportTab>('academic');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const { user } = useAuthStore();
+  const isAdmin = user?.role === 'ADMIN';
 
   const academicQuery = useQuery({
     queryKey: ['report-academic'],
@@ -29,19 +32,20 @@ export default function ReportsPage() {
   const financialQuery = useQuery({
     queryKey: ['report-financial', from, to],
     queryFn: () => reportsAPI.financial({ from, to }).then(r => r.data.data),
-    enabled: tab === 'financial',
+    enabled: isAdmin && tab === 'financial',
   });
+
+  const tabs = [
+    { id: 'academic' as const, label: 'Academic', icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'attendance' as const, label: 'Attendance', icon: <Users className="w-4 h-4" /> },
+    ...(isAdmin ? [{ id: 'financial' as const, label: 'Financial', icon: <DollarSign className="w-4 h-4" /> }] : []),
+  ];
 
   return (
     <DashboardLayout title="Analytics & Reports" allowedRoles={['ADMIN', 'TEACHER']}>
       <div className="space-y-5">
-        {/* Tabs */}
         <div className="flex gap-1 bg-gray-100 p-1 rounded-xl w-fit">
-          {([
-            { id: 'academic',   label: 'Academic',   icon: <TrendingUp className="w-4 h-4" /> },
-            { id: 'attendance', label: 'Attendance',  icon: <Users className="w-4 h-4" /> },
-            { id: 'financial',  label: 'Financial',   icon: <DollarSign className="w-4 h-4" /> },
-          ] as const).map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
@@ -55,7 +59,6 @@ export default function ReportsPage() {
           ))}
         </div>
 
-        {/* Date filters for attendance & financial */}
         {tab !== 'academic' && (
           <div className="card flex gap-4 flex-wrap">
             <div>
@@ -69,7 +72,6 @@ export default function ReportsPage() {
           </div>
         )}
 
-        {/* Academic Report */}
         {tab === 'academic' && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="stat-card">
@@ -101,7 +103,6 @@ export default function ReportsPage() {
           </div>
         )}
 
-        {/* Attendance Report */}
         {tab === 'attendance' && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {[
@@ -128,8 +129,7 @@ export default function ReportsPage() {
           </div>
         )}
 
-        {/* Financial Report */}
-        {tab === 'financial' && (
+        {tab === 'financial' && isAdmin && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="stat-card">
               <div className="stat-icon bg-green-50"><DollarSign className="w-6 h-6 text-green-600" /></div>
