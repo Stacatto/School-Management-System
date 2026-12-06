@@ -15,16 +15,16 @@ router.delete('/courses/:id', authorize('ADMIN'), ctrl.deleteCourse);
 router.post('/courses/:id/publish', authorize('ADMIN', 'TEACHER'), ctrl.publishCourse);
 
 // Enroll / progress
-router.post('/courses/:id/enroll', ctrl.enroll);
-router.get('/courses/:id/progress', ctrl.getCourseProgress);
+router.post('/courses/:id/enroll', authorize('STUDENT'), ctrl.enroll);
+router.get('/courses/:id/progress', authorize('STUDENT'), ctrl.getCourseProgress);
 
 // Lessons
 router.post('/courses/:id/lessons', authorize('ADMIN', 'TEACHER'), ctrl.addLesson);
 router.put('/lessons/:lessonId', authorize('ADMIN', 'TEACHER'), ctrl.updateLesson);
 router.delete('/lessons/:lessonId', authorize('ADMIN', 'TEACHER'), ctrl.deleteLesson);
-router.post('/lessons/:lessonId/complete', ctrl.markLessonComplete);
+router.post('/lessons/:lessonId/complete', authorize('STUDENT'), ctrl.markLessonComplete);
 
 // My courses
-router.get('/my-courses', ctrl.myCourses);
+router.get('/my-courses', authorize('STUDENT'), ctrl.myCourses);
 
 export default router;
