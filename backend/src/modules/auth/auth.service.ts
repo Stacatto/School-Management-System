@@ -108,6 +108,45 @@ export async function forgotPassword(email: string) {
   });
 }
 
+export async function requestMFARecovery(email: string) {
+  const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+  if (!user?.mfaEnabled) return;
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const expires = new Date(Date.now() + 15 * 60 * 1000);
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { resetToken: `mfa:${digestResetToken(token)}`, resetTokenExpires: expires },
+  });
+
+  const frontendUrl = (process.env.FRONTEND_URL || '').split(',')[0].replace(/\/$/, '');
+  const recoveryUrl = `${frontendUrl}/reset-mfa#token=${encodeURIComponent(token)}`;
+  await sendEmail({
+    to: user.email,
+    subject: 'SchoolMS Two-Factor Recovery',
+    html: `<p>A request was made to recover access to your SchoolMS account.</p>
+      <p>To turn off two-factor authentication, open <a href="${recoveryUrl}">this recovery link</a> and enter your current password. The link expires in 15 minutes.</p>
+      <p>If you did not request this, ignore this email. Your account remains protected.</p>`,
+  });
+}
+
+export async function completeMFARecovery(token: string, password: string) {
+  const resetToken = `mfa:${digestResetToken(token)}`;
+  const user = await prisma.user.findFirst({
+    where: { resetToken, resetTokenExpires: { gt: new Date() }, mfaEnabled: true },
+  });
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    throw new AppError('Invalid or expired recovery link or password', 400);
+  }
+
+  const updated = await prisma.user.updateMany({
+    where: { id: user.id, resetToken, resetTokenExpires: { gt: new Date() }, mfaEnabled: true },
+    data: { mfaEnabled: false, mfaSecret: null, resetToken: null, resetTokenExpires: null },
+  });
+  if (updated.count !== 1) throw new AppError('Invalid or expired recovery link or password', 400);
+  await invalidateUserSessions(user.id);
+}
+
 export async function resetPassword(token: string, newPassword: string) {
   const tokenHash = digestResetToken(token);
   const user = await prisma.user.findFirst({
