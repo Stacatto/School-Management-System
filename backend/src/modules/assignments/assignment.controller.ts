@@ -251,7 +251,8 @@ export async function downloadSubmissionFile(req: AuthRequest, res: Response, ne
       where: { id: req.params.subId, assignmentId: req.params.id },
       select: { id: true, studentId: true, fileUrl: true, assignment: { select: { classId: true, subjectId: true } } },
     });
-    if (!submission || !isPrivateAssignmentFileKey(submission.fileUrl)) return sendError(res, 'Assignment file not found', 404);
+    const storageKey = submission?.fileUrl;
+    if (!submission || !isPrivateAssignmentFileKey(storageKey)) return sendError(res, 'Assignment file not found', 404);
 
     if (req.user!.role === 'STUDENT') {
       const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
@@ -262,8 +263,8 @@ export async function downloadSubmissionFile(req: AuthRequest, res: Response, ne
       return sendError(res, 'Assignment file not found', 404);
     }
 
-    const file = await getAssignmentFile(submission.fileUrl);
-    const extension = submission.fileUrl.split('.').pop()?.toLowerCase();
+    const file = await getAssignmentFile(storageKey);
+    const extension = storageKey.split('.').pop()?.toLowerCase();
     const contentTypes: Record<string, string> = {
       pdf: 'application/pdf',
       docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
