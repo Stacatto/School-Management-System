@@ -55,7 +55,7 @@ export async function getStats(req: AuthRequest, res: Response, next: NextFuncti
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const stats = await withCache(`dashboard:${req.user!.role}`, 300, async () => {
+    const stats = await withCache(`dashboard:${req.user!.role}:${req.user!.id}`, 300, async () => {
       const [
         totalStudents,
         totalTeachers,
