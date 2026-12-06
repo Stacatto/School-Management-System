@@ -134,11 +134,19 @@ export async function update(req: AuthRequest, res: Response, next: NextFunction
 
 export async function remove(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    if (req.user!.role === 'TEACHER') {
-      const assignment = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { classId: true, subjectId: true } });
-      if (!assignment || !(await canManageClass(req.user!.id, assignment.classId, assignment.subjectId))) return sendError(res, 'Assignment not found', 404);
+    const assignment = await prisma.assignment.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, classId: true, subjectId: true },
+    });
+    if (!assignment) return sendError(res, 'Assignment not found', 404);
+    if (req.user!.role === 'TEACHER' && !(await canManageClass(req.user!.id, assignment.classId, assignment.subjectId))) {
+      return sendError(res, 'Assignment not found', 404);
     }
-    await prisma.assignment.delete({ where: { id: req.params.id } });
+    const submissionCount = await prisma.assignmentSubmission.count({ where: { assignmentId: assignment.id } });
+    if (submissionCount > 0) {
+      return sendError(res, 'This assignment has student submissions and cannot be deleted.', 409);
+    }
+    await prisma.assignment.delete({ where: { id: assignment.id } });
     return sendSuccess(res, null, 'Assignment deleted');
   } catch (err) { next(err); }
 }
