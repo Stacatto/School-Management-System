@@ -11,6 +11,6 @@ router.post('/books', authorize('ADMIN'), ctrl.addBook);
 router.put('/books/:id', authorize('ADMIN'), ctrl.updateBook);
 router.post('/borrow', authorize('ADMIN', 'TEACHER'), ctrl.borrowBook);
 router.post('/return/:id', authorize('ADMIN', 'TEACHER'), ctrl.returnBook);
-router.get('/borrowings', ctrl.listBorrowings);
+router.get('/borrowings', authorize('ADMIN', 'TEACHER', 'STUDENT'), ctrl.listBorrowings);
 
 export default router;

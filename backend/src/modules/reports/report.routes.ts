@@ -4,10 +4,10 @@ import { authenticate } from '../../middleware/auth';
 import { authorize } from '../../middleware/rbac';
 
 const router = Router();
-router.use(authenticate, authorize('ADMIN', 'TEACHER'));
+router.use(authenticate);
 
-router.get('/academic', ctrl.academicReport);
-router.get('/attendance', ctrl.attendanceReport);
-router.get('/financial', ctrl.financialReport);
+router.get('/academic', authorize('ADMIN', 'TEACHER'), ctrl.academicReport);
+router.get('/attendance', authorize('ADMIN', 'TEACHER'), ctrl.attendanceReport);
+router.get('/financial', authorize('ADMIN'), ctrl.financialReport);
 
 export default router;

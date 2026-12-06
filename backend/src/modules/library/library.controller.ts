@@ -4,6 +4,30 @@ import prisma from '../../config/database';
 import { sendSuccess } from '../../utils/apiResponse';
 import { AppError } from '../../middleware/errorHandler';
 
+async function getTeacherClassIds(userId: string): Promise<string[]> {
+  const teacher = await prisma.teacher.findUnique({ where: { userId }, select: { id: true } });
+  if (!teacher) return [];
+  const classes = await prisma.class.findMany({
+    where: { OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] },
+    select: { id: true },
+  });
+  return classes.map((item) => item.id);
+}
+
+async function ensureTeacherCanManageStudent(userId: string, studentId: string) {
+  const teacher = await prisma.teacher.findUnique({ where: { userId }, select: { id: true } });
+  const student = await prisma.student.findUnique({ where: { id: studentId }, select: { classId: true } });
+  if (!teacher || !student?.classId) throw new AppError('You can only manage loans for students in classes you teach', 403);
+  const assignedClass = await prisma.class.findFirst({
+    where: {
+      id: student.classId,
+      OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }],
+    },
+    select: { id: true },
+  });
+  if (!assignedClass) throw new AppError('You can only manage loans for students in classes you teach', 403);
+}
+
 export async function listBooks(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const search = (req.query.search as string) || '';
@@ -50,6 +74,7 @@ export async function updateBook(req: AuthRequest, res: Response, next: NextFunc
 export async function borrowBook(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const { bookId, studentId, dueDate } = req.body;
+    if (req.user!.role === 'TEACHER') await ensureTeacherCanManageStudent(req.user!.id, studentId);
     const book = await prisma.book.findUniqueOrThrow({ where: { id: bookId } });
     if (book.availableCopies < 1) throw new AppError('No copies available', 400);
 
@@ -64,6 +89,7 @@ export async function borrowBook(req: AuthRequest, res: Response, next: NextFunc
 export async function returnBook(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const borrowing = await prisma.bookBorrowing.findUniqueOrThrow({ where: { id: req.params.id } });
+    if (req.user!.role === 'TEACHER') await ensureTeacherCanManageStudent(req.user!.id, borrowing.studentId);
     const [updated] = await prisma.$transaction([
       prisma.bookBorrowing.update({ where: { id: req.params.id }, data: { returnedAt: new Date() } }),
       prisma.book.update({ where: { id: borrowing.bookId }, data: { availableCopies: { increment: 1 } } }),
@@ -74,9 +100,44 @@ export async function returnBook(req: AuthRequest, res: Response, next: NextFunc
 
 export async function listBorrowings(req: AuthRequest, res: Response, next: NextFunction) {
   try {
+    let where: any = {};
+    const requestedStudentId = typeof req.query.studentId === 'string' ? req.query.studentId : undefined;
+
+    if (req.user!.role === 'STUDENT') {
+      const student = await prisma.student.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
+      if (!student) return sendSuccess(res, []);
+      if (requestedStudentId && requestedStudentId !== student.id) {
+        throw new AppError('You can only view your own borrowing history', 403);
+      }
+      where = { studentId: student.id };
+    } else if (req.user!.role === 'TEACHER') {
+      const classIds = await getTeacherClassIds(req.user!.id);
+      if (requestedStudentId) {
+        const student = await prisma.student.findUnique({ where: { id: requestedStudentId }, select: { classId: true } });
+        if (!student?.classId || !classIds.includes(student.classId)) {
+          throw new AppError('You can only view borrowing history for students in classes you teach', 403);
+        }
+        where = { studentId: requestedStudentId };
+      } else {
+        where = { student: { classId: { in: classIds } } };
+      }
+    } else if (requestedStudentId) {
+      where = { studentId: requestedStudentId };
+    }
+
     const borrowings = await prisma.bookBorrowing.findMany({
-      where: req.query.studentId ? { studentId: req.query.studentId as string } : {},
-      include: { book: true, student: true },
+      where,
+      include: {
+        book: true,
+        student: {
+          select: {
+            id: true,
+            admissionNo: true,
+            classId: true,
+            user: { select: { name: true } },
+          },
+        },
+      },
       orderBy: { createdAt: 'desc' },
     });
     return sendSuccess(res, borrowings);

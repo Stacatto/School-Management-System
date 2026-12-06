@@ -2,17 +2,52 @@ import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../../middleware/auth';
 import prisma from '../../config/database';
 import { sendSuccess } from '../../utils/apiResponse';
+import { AppError } from '../../middleware/errorHandler';
+
+async function getTeacherClassIds(userId: string): Promise<string[]> {
+  const teacher = await prisma.teacher.findUnique({ where: { userId }, select: { id: true } });
+  if (!teacher) return [];
+  const classes = await prisma.class.findMany({
+    where: { OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] },
+    select: { id: true },
+  });
+  return classes.map((item) => item.id);
+}
+
+function restrictTeacherClass(req: AuthRequest, requestedClassId: unknown, classIds: string[]) {
+  if (req.user!.role !== 'TEACHER') return requestedClassId;
+  if (typeof requestedClassId === 'string') {
+    if (!classIds.includes(requestedClassId)) throw new AppError('You can only view reports for classes you teach', 403);
+    return requestedClassId;
+  }
+  return { in: classIds };
+}
 
 export async function academicReport(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const { classId, subjectId } = req.query;
     const where: any = {};
-    if (classId) where.exam = { classId };
-    if (subjectId) where.exam = { ...where.exam, subjectId };
+    if (req.user!.role === 'TEACHER') {
+      const classIds = await getTeacherClassIds(req.user!.id);
+      where.exam = { classId: restrictTeacherClass(req, classId, classIds) };
+    } else if (typeof classId === 'string') {
+      where.exam = { classId };
+    }
+    if (typeof subjectId === 'string') where.exam = { ...where.exam, subjectId };
 
     const results = await prisma.examResult.findMany({
       where,
-      include: { exam: { include: { subject: true } }, student: true },
+      include: {
+        exam: { include: { subject: true } },
+        student: {
+          select: {
+            id: true,
+            admissionNo: true,
+            classId: true,
+            user: { select: { name: true } },
+          },
+        },
+      },
     });
 
     const avg = results.length ? results.reduce((s, r) => s + r.score, 0) / results.length : 0;
@@ -30,7 +65,12 @@ export async function attendanceReport(req: AuthRequest, res: Response, next: Ne
   try {
     const { classId, from, to } = req.query;
     const where: any = {};
-    if (classId) where.classId = classId;
+    if (req.user!.role === 'TEACHER') {
+      const classIds = await getTeacherClassIds(req.user!.id);
+      where.classId = restrictTeacherClass(req, classId, classIds);
+    } else if (typeof classId === 'string') {
+      where.classId = classId;
+    }
     if (from || to) {
       where.date = {};
       if (from) where.date.gte = new Date(from as string);
