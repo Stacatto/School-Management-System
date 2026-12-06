@@ -50,9 +50,12 @@ export async function create(req: AuthRequest, res: Response, next: NextFunction
     if (!Array.isArray(audience) || !audience.length || audience.some((role: unknown) => !validRoles.includes(String(role)))) {
       return sendError(res, 'Choose at least one valid audience', 400);
     }
+    if (pinned !== undefined && typeof pinned !== 'boolean') return sendError(res, 'Pin status must be true or false', 400);
+    const parsedExpiresAt = expiresAt ? new Date(expiresAt) : null;
+    if (expiresAt && Number.isNaN(parsedExpiresAt!.getTime())) return sendError(res, 'Choose a valid announcement expiry date', 400);
 
     const announcement = await prisma.announcement.create({
-      data: { title, content, audience, pinned: pinned ?? false, authorId: req.user!.id, expiresAt: expiresAt ? new Date(expiresAt) : null },
+      data: { title: title.trim(), content: content.trim(), audience, pinned: req.user!.role === 'ADMIN' ? (pinned ?? false) : false, authorId: req.user!.id, expiresAt: parsedExpiresAt },
       include: { author: { select: { name: true, role: true } } },
     });
 
@@ -98,9 +101,38 @@ export async function update(req: AuthRequest, res: Response, next: NextFunction
       const current = await prisma.announcement.findUnique({ where: { id: req.params.id }, select: { authorId: true } });
       if (!current || current.authorId !== req.user!.id) return sendError(res, 'Announcement not found', 404);
     }
+
+    const { title, content, audience, expiresAt, pinned } = req.body;
+    const data: any = {};
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim() || title.length > 120) return sendError(res, 'Enter a title up to 120 characters', 400);
+      data.title = title.trim();
+    }
+    if (content !== undefined) {
+      if (typeof content !== 'string' || !content.trim() || content.length > 5000) return sendError(res, 'Enter announcement content up to 5,000 characters', 400);
+      data.content = content.trim();
+    }
+    if (audience !== undefined) {
+      const validRoles = ['ADMIN', 'TEACHER', 'STUDENT', 'PARENT'];
+      if (!Array.isArray(audience) || !audience.length || audience.some((role: unknown) => !validRoles.includes(String(role)))) {
+        return sendError(res, 'Choose at least one valid audience', 400);
+      }
+      data.audience = audience;
+    }
+    if (expiresAt !== undefined) {
+      const parsedExpiresAt = expiresAt ? new Date(expiresAt) : null;
+      if (expiresAt && Number.isNaN(parsedExpiresAt!.getTime())) return sendError(res, 'Choose a valid announcement expiry date', 400);
+      data.expiresAt = parsedExpiresAt;
+    }
+    if (pinned !== undefined && req.user!.role === 'ADMIN') {
+      if (typeof pinned !== 'boolean') return sendError(res, 'Pin status must be true or false', 400);
+      data.pinned = pinned;
+    }
+    if (!Object.keys(data).length) return sendError(res, 'Provide at least one announcement field to update', 400);
+
     const announcement = await prisma.announcement.update({
       where: { id: req.params.id },
-      data: req.body,
+      data,
     });
     await invalidatePattern('announcements:*');
     return sendSuccess(res, announcement);
@@ -122,6 +154,7 @@ export async function togglePin(req: AuthRequest, res: Response, next: NextFunct
       where: { id: req.params.id },
       data: { pinned: !current.pinned },
     });
+    await invalidatePattern('announcements:*');
     return sendSuccess(res, updated, `Announcement ${updated.pinned ? 'pinned' : 'unpinned'}`);
   } catch (err) { next(err); }
 }
