@@ -152,8 +152,15 @@ export async function remove(req: AuthRequest, res: Response, next: NextFunction
 export async function getGrades(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     if (!(await canAccessStudent(req, req.params.id))) return sendError(res, 'Student not found', 404);
+    const student = await prisma.student.findUnique({ where: { id: req.params.id }, select: { classId: true } });
+    const teacherScope = req.user!.role === 'TEACHER' && student?.classId
+      ? await getTeacherSubjectScope(req.user!.id, student.classId)
+      : null;
     const grades = await prisma.examResult.findMany({
-      where: { studentId: req.params.id },
+      where: {
+        studentId: req.params.id,
+        ...(teacherScope && !teacherScope.isClassTeacher ? { exam: { subjectId: { in: teacherScope.subjectIds } } } : {}),
+      },
       include: { exam: { include: { subject: true } } },
       orderBy: { createdAt: 'desc' },
     });
@@ -188,13 +195,34 @@ export async function getFees(req: AuthRequest, res: Response, next: NextFunctio
 export async function getAssignments(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     if (!(await canAccessStudent(req, req.params.id))) return sendError(res, 'Student not found', 404);
+    const student = await prisma.student.findUnique({ where: { id: req.params.id }, select: { classId: true } });
+    const teacherScope = req.user!.role === 'TEACHER' && student?.classId
+      ? await getTeacherSubjectScope(req.user!.id, student.classId)
+      : null;
     const submissions = await prisma.assignmentSubmission.findMany({
-      where: { studentId: req.params.id },
+      where: {
+        studentId: req.params.id,
+        ...(teacherScope && !teacherScope.isClassTeacher ? { assignment: { subjectId: { in: teacherScope.subjectIds } } } : {}),
+      },
       include: { assignment: { include: { subject: true } } },
       orderBy: { submittedAt: 'desc' },
     });
     return sendSuccess(res, submissions);
   } catch (err) { next(err); }
+}
+
+async function getTeacherSubjectScope(userId: string, classId: string): Promise<{ isClassTeacher: boolean; subjectIds: string[] } | null> {
+  const teacher = await prisma.teacher.findUnique({ where: { userId }, select: { id: true } });
+  if (!teacher) return null;
+  const cls = await prisma.class.findFirst({
+    where: { id: classId, OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] },
+    select: {
+      teacherId: true,
+      timetable: { where: { teacherId: teacher.id }, select: { subjectId: true } },
+    },
+  });
+  if (!cls) return null;
+  return { isClassTeacher: cls.teacherId === teacher.id, subjectIds: [...new Set(cls.timetable.map(slot => slot.subjectId))] };
 }
 
 async function canAccessStudent(req: AuthRequest, studentId: string): Promise<boolean> {
