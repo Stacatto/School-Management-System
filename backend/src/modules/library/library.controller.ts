@@ -57,16 +57,27 @@ export async function updateBook(req: AuthRequest, res: Response, next: NextFunc
     }
     if ('title' in req.body) data.title = String(req.body.title).trim();
     if ('author' in req.body) data.author = String(req.body.author).trim();
+
+    let book;
     if ('totalCopies' in req.body) {
       const totalCopies = Number(req.body.totalCopies);
       const borrowedCopies = current.totalCopies - current.availableCopies;
       if (!Number.isInteger(totalCopies) || totalCopies < borrowedCopies) {
         return res.status(400).json({ success: false, message: `Total copies cannot be less than the ${borrowedCopies} copies currently borrowed` });
       }
-      data.totalCopies = totalCopies;
-      data.availableCopies = totalCopies - borrowedCopies;
+      const updated = await prisma.book.updateMany({
+        where: {
+          id: req.params.id,
+          totalCopies: current.totalCopies,
+          availableCopies: current.availableCopies,
+        },
+        data: { ...data, totalCopies, availableCopies: totalCopies - borrowedCopies },
+      });
+      if (updated.count !== 1) throw new AppError('Book stock changed while you were editing it. Refresh and try again.', 409);
+      book = await prisma.book.findUniqueOrThrow({ where: { id: req.params.id } });
+    } else {
+      book = await prisma.book.update({ where: { id: req.params.id }, data });
     }
-    const book = await prisma.book.update({ where: { id: req.params.id }, data });
     return sendSuccess(res, book);
   } catch (err) { next(err); }
 }
