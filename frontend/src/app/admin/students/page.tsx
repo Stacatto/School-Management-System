@@ -123,7 +123,7 @@ export default function StudentsPage() {
           </div>
           <div>
             <p className="font-medium text-gray-900 text-sm">{row.original.user?.name || '—'}</p>
-            <p className="text-xs text-gray-400">{row.original.user?.email}</p>
+            {user?.role === 'ADMIN' && <p className="text-xs text-gray-400">{row.original.user?.email}</p>}
           </div>
         </div>
       ),
@@ -217,7 +217,7 @@ export default function StudentsPage() {
     ];
     return user?.role === 'ADMIN'
       ? allColumns
-      : allColumns.filter(column => column.id !== 'feeStatus' && column.id !== 'actions');
+      : allColumns.filter(column => !['feeStatus', 'actions', 'parentName'].includes(column.id || ''));
   }, [deleteMutation, openEdit, openGuardianInvite, user?.role]);
 
   const active = students.length;

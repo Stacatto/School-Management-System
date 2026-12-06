@@ -26,20 +26,33 @@ export async function list(req: AuthRequest, res: Response, next: NextFunction) 
     }
 
     const result = await withCache(`students:list:${req.user!.id}:${page}:${limit}:${search}`, 120, async () => {
-      const [students, total] = await Promise.all([
-        prisma.student.findMany({
-          where,
-          skip: (page - 1) * limit,
-          take: limit,
-          include: {
-            class: true,
-            user: { select: { name: true, email: true, avatar: true } },
-            ...(req.user!.role === 'ADMIN' ? { feePayments: { select: { status: true }, take: 5 } } : {}),
-          },
-          orderBy: { createdAt: 'desc' },
-        }),
-        prisma.student.count({ where }),
-      ]);
+      const studentQuery = req.user!.role === 'ADMIN'
+        ? prisma.student.findMany({
+            where,
+            skip: (page - 1) * limit,
+            take: limit,
+            include: {
+              class: true,
+              user: { select: { name: true, email: true, avatar: true } },
+              feePayments: { select: { status: true }, take: 5 },
+            },
+            orderBy: { createdAt: 'desc' },
+          })
+        : prisma.student.findMany({
+            where,
+            skip: (page - 1) * limit,
+            take: limit,
+            select: {
+              id: true,
+              admissionNo: true,
+              classId: true,
+              enrolledAt: true,
+              class: { select: { id: true, name: true } },
+              user: { select: { name: true, avatar: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+          });
+      const [students, total] = await Promise.all([studentQuery, prisma.student.count({ where })]);
       return { students, total };
     });
 
