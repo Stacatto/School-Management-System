@@ -117,12 +117,26 @@ export async function create(req: AuthRequest, res: Response, next: NextFunction
 export async function getOne(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     if (!(await canAccessStudent(req, req.params.id))) return sendError(res, 'Student not found', 404);
-    const student = await withCache(`students:${req.params.id}`, 300, () =>
-      prisma.student.findUniqueOrThrow({
+    res.set('Cache-Control', 'private, no-store');
+    const student = await withCache(`students:${req.params.id}:${req.user!.role}:${req.user!.id}`, 300, () => {
+      if (req.user!.role === 'TEACHER') {
+        return prisma.student.findUniqueOrThrow({
+          where: { id: req.params.id },
+          select: {
+            id: true,
+            admissionNo: true,
+            classId: true,
+            enrolledAt: true,
+            class: { select: { id: true, name: true, grade: true, section: true } },
+            user: { select: { name: true, avatar: true } },
+          },
+        });
+      }
+      return prisma.student.findUniqueOrThrow({
         where: { id: req.params.id },
         include: { class: true, user: { select: { name: true, email: true, avatar: true, phone: true } } },
-      })
-    );
+      });
+    });
     return sendSuccess(res, student);
   } catch (err) { next(err); }
 }
@@ -148,6 +162,7 @@ export async function update(req: AuthRequest, res: Response, next: NextFunction
       });
     });
     await invalidate(`students:${req.params.id}`);
+    await invalidatePattern(`students:${req.params.id}:*`);
     await invalidatePattern('students:list:*');
     return sendSuccess(res, student, 'Student updated');
   } catch (err) { next(err); }
@@ -157,6 +172,7 @@ export async function remove(req: AuthRequest, res: Response, next: NextFunction
   try {
     await prisma.student.delete({ where: { id: req.params.id } });
     await invalidate(`students:${req.params.id}`);
+    await invalidatePattern(`students:${req.params.id}:*`);
     await invalidatePattern('students:list:*');
     return sendSuccess(res, null, 'Student deleted');
   } catch (err) { next(err); }
