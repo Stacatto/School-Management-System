@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, GraduationCap, Users } from 'lucide-react';
@@ -17,6 +17,20 @@ export default function ParentLoginPage() {
   const [error, setError] = useState('');
   const [mfaRequired, setMfaRequired] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
+
+  useEffect(() => {
+    const clearLoginFields = () => {
+      setEmail('');
+      setPassword('');
+      setMfaRequired(false);
+      setMfaCode('');
+      setError('');
+    };
+
+    clearLoginFields();
+    window.addEventListener('pageshow', clearLoginFields);
+    return () => window.removeEventListener('pageshow', clearLoginFields);
+  }, []);
 
   const signIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -70,15 +84,15 @@ export default function ParentLoginPage() {
             </div>
           </div>
 
-          <form onSubmit={signIn} className="space-y-5">
+          <form onSubmit={signIn} autoComplete="off" className="space-y-5">
             <label className="block">
               <span className="label">Email address</span>
-              <input className="input focus-visible:ring-2 focus-visible:ring-violet-500" type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" />
+              <input className="input focus-visible:ring-2 focus-visible:ring-violet-500" type="email" autoComplete="off" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" />
             </label>
             <label className="block">
               <span className="label">Password</span>
               <span className="relative block">
-                <input className="input pr-11 focus-visible:ring-2 focus-visible:ring-violet-500" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" />
+                <input className="input pr-11 focus-visible:ring-2 focus-visible:ring-violet-500" type={showPassword ? 'text' : 'password'} autoComplete="off" required value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" />
                 <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(value => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700">
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
