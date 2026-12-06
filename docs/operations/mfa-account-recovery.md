@@ -1,6 +1,6 @@
 # SchoolMS two-factor account recovery
 
-An account with two-factor authentication enabled can recover access using the account's verified email address and current password.
+An account with two-factor authentication enabled can recover access using the registered account email and current password.
 
 1. On sign-in, choose **Lost access to your authenticator?**.
 2. Request a recovery link using the account email. The response is the same whether or not the account exists or has MFA enabled.
