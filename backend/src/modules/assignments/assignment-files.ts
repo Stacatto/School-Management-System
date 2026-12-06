@@ -2,12 +2,13 @@ import axios from 'axios';
 import { createHash, createHmac, randomUUID } from 'crypto';
 import { createConnection } from 'net';
 import multer, { MulterError } from 'multer';
-import { Request, RequestHandler } from 'express';
+import { RequestHandler } from 'express';
 import { Readable } from 'stream';
 import { sendError } from '../../utils/apiResponse';
 
 export const MAX_ASSIGNMENT_FILE_SIZE = 10 * 1024 * 1024;
 const PRIVATE_KEY_PREFIX = 'schoolms-assignment-submissions/';
+const PRIVATE_KEY_PATTERN = /^schoolms-assignment-submissions\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:pdf|docx|png|jpe?g)$/i;
 const ALLOWED_TYPES: Record<string, { mimeType: string; extension: string }> = {
   '.pdf': { mimeType: 'application/pdf', extension: '.pdf' },
   '.docx': { mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', extension: '.docx' },
@@ -253,7 +254,7 @@ function signedHeaders(method: 'PUT' | 'GET' | 'DELETE', key: string, body?: Buf
   const canonicalHeaders = names.map(name => name + ':' + headers[name].trim().replace(/\s+/g, ' ') + '\n').join('');
   const signed = names.join(';');
   const scope = dateStamp + '/' + config.region + '/s3/aws4_request';
-  const request = [method, url.pathname, '', canonicalHeaders, '', signed, payloadHash].join('\n');
+  const request = [method, url.pathname, '', canonicalHeaders, signed, payloadHash].join('\n');
   const toSign = 'AWS4-HMAC-SHA256\n' + date + '\n' + scope + '\n' + sha256(request);
   const signingKey = hmac(hmac(hmac(hmac('AWS4' + config.secretKey, dateStamp), config.region), 's3'), 'aws4_request');
   const signature = createHmac('sha256', signingKey).update(toSign).digest('hex');
@@ -293,8 +294,7 @@ export async function storeAssignmentFile(file: Express.Multer.File, assignmentI
 }
 
 export function isPrivateAssignmentFileKey(value: string | null | undefined): value is string {
-  return typeof value === 'string' && value.startsWith(PRIVATE_KEY_PREFIX) &&
-    !value.includes('..') && !value.includes('\\') && !value.includes('\0');
+  return typeof value === 'string' && PRIVATE_KEY_PATTERN.test(value);
 }
 
 export async function deleteAssignmentFile(key: string) {
