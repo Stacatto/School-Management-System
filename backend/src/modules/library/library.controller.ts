@@ -74,26 +74,49 @@ export async function updateBook(req: AuthRequest, res: Response, next: NextFunc
 export async function borrowBook(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const { bookId, studentId, dueDate } = req.body;
+    if (typeof bookId !== 'string' || !bookId || typeof studentId !== 'string' || !studentId) {
+      throw new AppError('Choose a book and student', 400);
+    }
+    const dueAt = new Date(dueDate);
+    if (!dueDate || Number.isNaN(dueAt.getTime())) throw new AppError('Choose a valid due date', 400);
     if (req.user!.role === 'TEACHER') await ensureTeacherCanManageStudent(req.user!.id, studentId);
-    const book = await prisma.book.findUniqueOrThrow({ where: { id: bookId } });
-    if (book.availableCopies < 1) throw new AppError('No copies available', 400);
+    if (!(await prisma.book.findUnique({ where: { id: bookId }, select: { id: true } }))) {
+      throw new AppError('Book not found', 404);
+    }
 
-    const [borrowing] = await prisma.$transaction([
-      prisma.bookBorrowing.create({ data: { bookId, studentId, dueDate: new Date(dueDate) } }),
-      prisma.book.update({ where: { id: bookId }, data: { availableCopies: { decrement: 1 } } }),
-    ]);
+    const borrowing = await prisma.$transaction(async tx => {
+      const reserved = await tx.book.updateMany({
+        where: { id: bookId, availableCopies: { gt: 0 } },
+        data: { availableCopies: { decrement: 1 } },
+      });
+      if (reserved.count !== 1) throw new AppError('No copies available', 400);
+      return tx.bookBorrowing.create({ data: { bookId, studentId, dueDate: dueAt } });
+    });
     return sendSuccess(res, borrowing, 'Book borrowed', 201);
   } catch (err) { next(err); }
 }
 
 export async function returnBook(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const borrowing = await prisma.bookBorrowing.findUniqueOrThrow({ where: { id: req.params.id } });
+    const borrowing = await prisma.bookBorrowing.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, bookId: true, studentId: true, returnedAt: true },
+    });
+    if (!borrowing) throw new AppError('Borrowing not found', 404);
     if (req.user!.role === 'TEACHER') await ensureTeacherCanManageStudent(req.user!.id, borrowing.studentId);
-    const [updated] = await prisma.$transaction([
-      prisma.bookBorrowing.update({ where: { id: req.params.id }, data: { returnedAt: new Date() } }),
-      prisma.book.update({ where: { id: borrowing.bookId }, data: { availableCopies: { increment: 1 } } }),
-    ]);
+
+    const updated = await prisma.$transaction(async tx => {
+      const markedReturned = await tx.bookBorrowing.updateMany({
+        where: { id: borrowing.id, returnedAt: null },
+        data: { returnedAt: new Date() },
+      });
+      if (markedReturned.count !== 1) throw new AppError('This borrowing has already been returned', 409);
+      await tx.book.update({
+        where: { id: borrowing.bookId },
+        data: { availableCopies: { increment: 1 } },
+      });
+      return tx.bookBorrowing.findUniqueOrThrow({ where: { id: borrowing.id } });
+    });
     return sendSuccess(res, updated, 'Book returned');
   } catch (err) { next(err); }
 }
