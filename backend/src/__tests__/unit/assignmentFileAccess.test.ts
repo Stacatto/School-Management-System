@@ -81,6 +81,8 @@ describe('assignment attachment download access', () => {
   it('allows a student to download their own attachment through private no-store headers', async () => {
     db.student.findUnique.mockResolvedValue({ id: 'student-a' });
     const res = response();
+    const stream = { on: jest.fn().mockReturnThis(), pipe: jest.fn() };
+    getFile.mockResolvedValue({ fileName: 'homework.pdf', stream });
 
     await downloadSubmissionFile({
       user: { id: 'user-a', role: 'STUDENT' },
@@ -90,7 +92,7 @@ describe('assignment attachment download access', () => {
     expect(getFile).toHaveBeenCalledWith('private/assignment-a/student-a/homework.pdf');
     expect(res.headers['Content-Disposition']).toContain('homework.pdf');
     expect(res.headers['Cache-Control']).toBe('private, no-store');
-    expect(getFile.mock.results[0].value).toBeDefined();
+    expect(stream.pipe).toHaveBeenCalledWith(res);
   });
 
   it('hides attachments from teachers who do not manage the class and subject', async () => {
