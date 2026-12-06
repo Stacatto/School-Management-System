@@ -8,6 +8,7 @@ import { getRedis } from '../../config/redis';
 import { signToken, signRefreshToken, verifyRefreshToken } from '../../utils/jwt';
 import { AppError } from '../../middleware/errorHandler';
 import { sendEmail } from '../../utils/email';
+import logger from '../../utils/logger';
 
 const digestResetToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
@@ -121,13 +122,17 @@ export async function requestMFARecovery(email: string) {
 
   const frontendUrl = (process.env.FRONTEND_URL || '').split(',')[0].replace(/\/$/, '');
   const recoveryUrl = `${frontendUrl}/reset-mfa#token=${encodeURIComponent(token)}`;
-  await sendEmail({
-    to: user.email,
-    subject: 'SchoolMS Two-Factor Recovery',
-    html: `<p>A request was made to recover access to your SchoolMS account.</p>
-      <p>To turn off two-factor authentication, open <a href="${recoveryUrl}">this recovery link</a> and enter your current password. The link expires in 15 minutes.</p>
-      <p>If you did not request this, ignore this email. Your account remains protected.</p>`,
-  });
+  try {
+    await sendEmail({
+      to: user.email,
+      subject: 'SchoolMS Two-Factor Recovery',
+      html: `<p>A request was made to recover access to your SchoolMS account.</p>
+        <p>To turn off two-factor authentication, open <a href="${recoveryUrl}">this recovery link</a> and enter your current password. The link expires in 15 minutes.</p>
+        <p>If you did not request this, ignore this email. Your account remains protected.</p>`,
+    });
+  } catch {
+    logger.error('Could not send MFA recovery email');
+  }
 }
 
 export async function completeMFARecovery(token: string, password: string) {
