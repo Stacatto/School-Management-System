@@ -27,13 +27,55 @@ export async function academicReport(req: AuthRequest, res: Response, next: Next
   try {
     const { classId, subjectId } = req.query;
     const where: any = {};
+
     if (req.user!.role === 'TEACHER') {
-      const classIds = await getTeacherClassIds(req.user!.id);
-      where.exam = { classId: restrictTeacherClass(req, classId, classIds) };
-    } else if (typeof classId === 'string') {
-      where.exam = { classId };
+      const teacher = await prisma.teacher.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
+      if (!teacher) return sendSuccess(res, { total: 0, average: '0.00', topStudents: [], distribution: [] });
+
+      const classes = await prisma.class.findMany({
+        where: { OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] },
+        select: {
+          id: true,
+          teacherId: true,
+          timetable: { where: { teacherId: teacher.id }, select: { subjectId: true } },
+        },
+      });
+      const requestedClassId = typeof classId === 'string' ? classId : undefined;
+      const allowedClasses = requestedClassId ? classes.filter(cls => cls.id === requestedClassId) : classes;
+      if (requestedClassId && !allowedClasses.length) {
+        throw new AppError('You can only view reports for classes you teach', 403);
+      }
+
+      const classTeacherIds = allowedClasses.filter(cls => cls.teacherId === teacher.id).map(cls => cls.id);
+      const subjectPairs = allowedClasses
+        .filter(cls => cls.teacherId !== teacher.id)
+        .flatMap(cls => [...new Set(cls.timetable.map(slot => slot.subjectId))].map(allowedSubjectId => ({
+          classId: cls.id,
+          subjectId: allowedSubjectId,
+        })));
+      const requestedSubjectId = typeof subjectId === 'string' ? subjectId : undefined;
+      const permittedPairs = subjectPairs.filter(pair => !requestedSubjectId || pair.subjectId === requestedSubjectId);
+      if (requestedSubjectId && !classTeacherIds.length && !permittedPairs.length) {
+        throw new AppError('You can only view reports for subjects you teach', 403);
+      }
+
+      const classTeacherScopes = classTeacherIds.map(allowedClassId => ({
+        classId: allowedClassId,
+        ...(requestedSubjectId ? { subjectId: requestedSubjectId } : {}),
+      }));
+      const permittedExamScopes = [
+        ...classTeacherScopes,
+        ...permittedPairs,
+      ];
+      where.exam = { OR: permittedExamScopes.length ? permittedExamScopes : [{ id: '__no_access__' }] };
+    } else {
+      if (typeof classId === 'string' || typeof subjectId === 'string') {
+        where.exam = {
+          ...(typeof classId === 'string' ? { classId } : {}),
+          ...(typeof subjectId === 'string' ? { subjectId } : {}),
+        };
+      }
     }
-    if (typeof subjectId === 'string') where.exam = { ...where.exam, subjectId };
 
     const results = await prisma.examResult.findMany({
       where,
@@ -60,7 +102,6 @@ export async function academicReport(req: AuthRequest, res: Response, next: Next
     return sendSuccess(res, { total: results.length, average: avg.toFixed(2), topStudents: top, distribution });
   } catch (err) { next(err); }
 }
-
 export async function attendanceReport(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const { classId, from, to } = req.query;
