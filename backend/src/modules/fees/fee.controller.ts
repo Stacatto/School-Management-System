@@ -107,7 +107,7 @@ export async function removeAssignment(req: AuthRequest, res: Response, next: Ne
   } catch (err) { next(err); }
 }
 
-export async function recordAssignmentPayment(req: AuthRequest, res: Response, next: NextFunction) {
+export async function recordAssignmentPayment(req: AuthRequest, res: Response, next: NextFunction, feeAssignmentId = req.params.id) {
   try {
     const amount = Number(req.body.amount);
     const method = req.body.method;
@@ -115,9 +115,9 @@ export async function recordAssignmentPayment(req: AuthRequest, res: Response, n
     if (!['CASH', 'BANK_TRANSFER', 'MOBILE_MONEY'].includes(method)) return sendError(res, 'Choose a supported payment method', 400);
 
     const result = await prisma.$transaction(async tx => {
-      const locked = await lockFeeAssignment(tx, req.params.id);
+      const locked = await lockFeeAssignment(tx, feeAssignmentId);
       if (!locked) return { error: 'not-found' as const };
-      const assignment = await tx.feeAssignment.findUnique({ where: { id: req.params.id }, include: { fee: true, student: { select: { id: true, userId: true } } } });
+      const assignment = await tx.feeAssignment.findUnique({ where: { id: feeAssignmentId }, include: { fee: true, student: { select: { id: true, userId: true } } } });
       if (!assignment) return { error: 'not-found' as const };
       const pending = await tx.feePayment.aggregate({
         where: { feeAssignmentId: assignment.id, status: 'PENDING' },
@@ -208,26 +208,16 @@ export async function listMyPayments(req: AuthRequest, res: Response, next: Next
 
 export async function recordPayment(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const { studentId, feeId, amount, method } = req.body;
-
-    let stripePaymentIntentId: string | undefined;
-    if (method === 'STRIPE') {
-      const intent = await getStripe().paymentIntents.create({
-        amount: Math.round(amount * 100),
-        currency: SCHOOL_CURRENCY.toLowerCase(),
-        metadata: { studentId, feeId },
-      });
-      stripePaymentIntentId = intent.id;
+    const { studentId, feeId } = req.body;
+    if (typeof studentId !== 'string' || !studentId || typeof feeId !== 'string' || !feeId) {
+      return sendError(res, 'Choose a student and assigned fee', 400);
     }
-
-    const payment = await prisma.feePayment.create({
-      data: { studentId, feeId, amount, method, stripePaymentIntentId, status: method === 'STRIPE' ? 'PENDING' : 'PAID' },
-      include: { student: true },
+    const assignment = await prisma.feeAssignment.findUnique({
+      where: { feeId_studentId: { feeId, studentId } },
+      select: { id: true },
     });
-
-    try { getIO().to(`user:${studentId}`).emit('fee:payment', payment); } catch { /* socket not init */ }
-
-    return sendSuccess(res, payment, 'Payment recorded', 201);
+    if (!assignment) return sendError(res, 'No matching fee is assigned to this student', 404);
+    return recordAssignmentPayment(req, res, next, assignment.id);
   } catch (err) { next(err); }
 }
 
