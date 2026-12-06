@@ -102,7 +102,11 @@ export async function update(req: AuthRequest, res: Response, next: NextFunction
 
 export async function remove(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    await prisma.exam.delete({ where: { id: req.params.id } });
+    const exam = await prisma.exam.findUnique({ where: { id: req.params.id }, select: { id: true } });
+    if (!exam) return sendError(res, 'Exam not found', 404);
+    const resultCount = await prisma.examResult.count({ where: { examId: exam.id } });
+    if (resultCount > 0) return sendError(res, 'This exam has recorded results and cannot be deleted.', 409);
+    await prisma.exam.delete({ where: { id: exam.id } });
     return sendSuccess(res, null, 'Exam deleted');
   } catch (err) { next(err); }
 }
