@@ -261,7 +261,7 @@ export default function LoginPage() {
                     maxLength={6}
                     value={mfaCode}
                     onChange={event => {
-                      setMfaCode(event.target.value.replace(/\\D/g, '').slice(0, 6));
+                      setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6));
                       setMfaError('');
                     }}
                     className={`input focus-visible:ring-2 ${cfg.ring}`}
