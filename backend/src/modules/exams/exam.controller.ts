@@ -79,9 +79,19 @@ export async function getOne(req: AuthRequest, res: Response, next: NextFunction
 
 export async function update(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    if (req.user!.role === 'TEACHER') {
-      const existing = await prisma.exam.findUnique({ where: { id: req.params.id }, select: { classId: true, subjectId: true } });
-      if (!existing || !(await teacherCanTeach(req.user!.id, existing.classId, existing.subjectId))) return sendError(res, 'Exam not found', 404);
+    const existing = await prisma.exam.findUnique({
+      where: { id: req.params.id },
+      select: { classId: true, subjectId: true },
+    });
+    if (!existing) return sendError(res, 'Exam not found', 404);
+    if (req.user!.role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, existing.classId, existing.subjectId))) {
+      return sendError(res, 'Exam not found', 404);
+    }
+    if (existing.classId !== req.body.classId || existing.subjectId !== req.body.subjectId) {
+      const resultCount = await prisma.examResult.count({ where: { examId: req.params.id } });
+      if (resultCount > 0) {
+        return sendError(res, 'This exam already has results. Create a new exam to change its class or subject.', 409);
+      }
     }
     const invalid = await validateExam(req.body, req.user!.id);
     if (invalid) return sendError(res, invalid, 400);
