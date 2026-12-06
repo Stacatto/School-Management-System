@@ -251,7 +251,7 @@ function signedHeaders(method: 'PUT' | 'GET' | 'DELETE', key: string, body?: Buf
   if (contentType) headers['x-amz-meta-scan-status'] = 'clean';
 
   const names = Object.keys(headers).sort();
-  const canonicalHeaders = names.map(name => name + ':' + headers[name].trim().replace(/\s+/g, ' ') + '\n').join('');
+  const canonicalHeaders = names.map(name => name + ':' + headers[name].trim().replace(/\s+/g, ' ')).join('\n');
   const signed = names.join(';');
   const scope = dateStamp + '/' + config.region + '/s3/aws4_request';
   const request = [method, url.pathname, '', canonicalHeaders, signed, payloadHash].join('\n');
