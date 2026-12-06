@@ -15,13 +15,19 @@ export default function ParentLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaCode, setMfaCode] = useState('');
 
   const signIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const response = await api.post('/auth/login', { email: email.trim(), password }, {
+      const response = await api.post('/auth/login', {
+        email: email.trim(),
+        password,
+        ...(mfaRequired ? { mfaCode } : {}),
+      }, {
         headers: { 'X-Auth-Transport': 'cookie' },
       });
       const { user, accessToken } = response.data.data;
@@ -32,7 +38,16 @@ export default function ParentLoginPage() {
       setAuth(user, accessToken);
       router.push('/parent/dashboard');
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'We could not sign you in. Check your email and password, then try again.');
+      const message = err?.response?.data?.message;
+      if (message === 'MFA code required') {
+        setMfaRequired(true);
+        setMfaCode('');
+        setError('');
+      } else if (message === 'Invalid MFA code') {
+        setError('That code was not accepted. Enter the current 6-digit code from your authenticator app.');
+      } else {
+        setError(message || 'We could not sign you in. Check your email and password, then try again.');
+      }
     } finally {
       setBusy(false);
     }
@@ -70,10 +85,28 @@ export default function ParentLoginPage() {
               </span>
             </label>
 
-            {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+            {mfaRequired && (
+              <label className="block">
+                <span className="label">Authenticator code</span>
+                <input
+                  className="input focus-visible:ring-2 focus-visible:ring-violet-500"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={mfaCode}
+                  onChange={event => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter your 6-digit code"
+                  aria-describedby={error ? 'parent-login-error' : undefined}
+                />
+              </label>
+            )}
 
-            <button type="submit" disabled={busy} className="w-full rounded-xl bg-violet-600 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60">
-              {busy ? 'Signing in…' : 'Sign in to Parent Portal'}
+            {error && <p id="parent-login-error" role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+
+            <button type="submit" disabled={busy || (mfaRequired && mfaCode.length !== 6)} className="w-full rounded-xl bg-violet-600 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60">
+              {busy ? 'Signing in…' : mfaRequired ? 'Verify code and sign in' : 'Sign in to Parent Portal'}
             </button>
           </form>
 

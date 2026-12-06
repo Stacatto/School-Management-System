@@ -57,6 +57,9 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [role, setRole] = useState<LoginRole>('ADMIN');
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaError, setMfaError] = useState('');
   const cfg = ROLE_CONFIG[role];
   const Icon = cfg.icon;
 
@@ -64,12 +67,21 @@ export default function LoginPage() {
     resolver: zodResolver(schema),
   });
 
-  const switchRole = (r: LoginRole) => { setRole(r); reset(); };
+  const switchRole = (r: LoginRole) => {
+    setRole(r);
+    reset();
+    setMfaRequired(false);
+    setMfaCode('');
+    setMfaError('');
+  };
 
   const onSubmit = async (data: FormData) => {
     setLoading(true);
     try {
-      const res = await api.post('/auth/login', data, {
+      const res = await api.post('/auth/login', {
+        ...data,
+        ...(mfaRequired ? { mfaCode } : {}),
+      }, {
         headers: { 'X-Auth-Transport': 'cookie' },
       });
       const { user, accessToken } = res.data.data;
@@ -80,7 +92,17 @@ export default function LoginPage() {
       };
       router.push(routes[user.role] || '/dashboard');
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Login failed');
+      const message = err.response?.data?.message;
+      if (message === 'MFA code required') {
+        setMfaRequired(true);
+        setMfaCode('');
+        setMfaError('');
+      } else if (message === 'Invalid MFA code') {
+        setMfaRequired(true);
+        setMfaError('That code was not accepted. Enter the current 6-digit code from your authenticator app.');
+      } else {
+        toast.error(message || 'Login failed');
+      }
     } finally {
       setLoading(false);
     }
@@ -228,9 +250,32 @@ export default function LoginPage() {
                 {errors.password && <p className="text-red-500 text-xs mt-1">{errors.password.message}</p>}
               </div>
 
+              {mfaRequired && (
+                <div>
+                  <label htmlFor="mfa-code" className="label">Authenticator code</label>
+                  <input
+                    id="mfa-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={mfaCode}
+                    onChange={event => {
+                      setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                      setMfaError('');
+                    }}
+                    className={`input focus-visible:ring-2 ${cfg.ring}`}
+                    placeholder="Enter your 6-digit code"
+                    aria-describedby={mfaError ? 'mfa-error' : undefined}
+                    required
+                  />
+                  {mfaError && <p id="mfa-error" role="alert" className="text-red-500 text-xs mt-1">{mfaError}</p>}
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || (mfaRequired && mfaCode.length !== 6)}
                 className={`w-full py-3 rounded-xl font-semibold text-white bg-gradient-to-r ${cfg.accent} shadow-md hover:opacity-90 active:scale-[0.98] transition-all text-sm`}
               >
                 {loading ? (
@@ -238,7 +283,7 @@ export default function LoginPage() {
                     <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                     Signing in…
                   </span>
-                ) : `LogIn as ${role.charAt(0) + role.slice(1).toLowerCase()}`}
+                ) : mfaRequired ? 'Verify code and sign in' : `LogIn as ${role.charAt(0) + role.slice(1).toLowerCase()}`}
               </button>
             </form>
 
