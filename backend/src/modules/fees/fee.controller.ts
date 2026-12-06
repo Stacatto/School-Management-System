@@ -148,7 +148,15 @@ export async function recordAssignmentPayment(req: AuthRequest, res: Response, n
 export async function create(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const { name, amount, dueDate, description, academicYear } = req.body;
-    const fee = await prisma.fee.create({ data: { name, amount: Number(amount), dueDate: dueDate ? new Date(dueDate) : null, description: description || null, academicYear } });
+    const parsedAmount = Number(amount);
+    const parsedDueDate = dueDate ? new Date(dueDate) : null;
+    if (typeof name !== 'string' || !name.trim()) return sendError(res, 'Enter a fee name', 400);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return sendError(res, 'Fee amount must be greater than zero', 400);
+    if (dueDate && Number.isNaN(parsedDueDate!.getTime())) return sendError(res, 'Choose a valid due date', 400);
+    if (typeof academicYear !== 'string' || !academicYear.trim()) return sendError(res, 'Enter the academic year', 400);
+    const fee = await prisma.fee.create({
+      data: { name: name.trim(), amount: parsedAmount, dueDate: parsedDueDate, description: typeof description === 'string' ? description.trim() || null : null, academicYear: academicYear.trim() },
+    });
     return sendSuccess(res, fee, 'Fee structure created', 201);
   } catch (err) { next(err); }
 }
@@ -156,9 +164,15 @@ export async function create(req: AuthRequest, res: Response, next: NextFunction
 export async function update(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const { name, amount, dueDate, description, academicYear } = req.body;
+    const parsedAmount = Number(amount);
+    const parsedDueDate = dueDate ? new Date(dueDate) : null;
+    if (typeof name !== 'string' || !name.trim()) return sendError(res, 'Enter a fee name', 400);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return sendError(res, 'Fee amount must be greater than zero', 400);
+    if (dueDate && Number.isNaN(parsedDueDate!.getTime())) return sendError(res, 'Choose a valid due date', 400);
+    if (typeof academicYear !== 'string' || !academicYear.trim()) return sendError(res, 'Enter the academic year', 400);
     const fee = await prisma.fee.update({
       where: { id: req.params.id },
-      data: { name, amount: Number(amount), dueDate: dueDate ? new Date(dueDate) : null, description: description || null, academicYear },
+      data: { name: name.trim(), amount: parsedAmount, dueDate: parsedDueDate, description: typeof description === 'string' ? description.trim() || null : null, academicYear: academicYear.trim() },
     });
     return sendSuccess(res, fee, 'Fee structure updated');
   } catch (err) { next(err); }
