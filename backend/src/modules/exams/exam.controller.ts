@@ -163,9 +163,26 @@ export async function generateReportCard(req: AuthRequest, res: Response, next: 
     if (typeof studentId !== 'string' || !studentId) return sendError(res, 'Choose a student', 400);
     const student = await prisma.student.findUnique({ where: { id: studentId }, select: { id: true, classId: true } });
     if (!student) return sendError(res, 'Student not found', 404);
-    if (req.user!.role === 'TEACHER' && (!student.classId || !(await teacherCanTeach(req.user!.id, student.classId)))) return sendError(res, 'Student not found', 404);
+    let teacherSubjectIds: string[] | undefined;
+    if (req.user!.role === 'TEACHER') {
+      if (!student.classId) return sendError(res, 'Student not found', 404);
+      const teacher = await prisma.teacher.findUnique({ where: { userId: req.user!.id }, select: { id: true } });
+      if (!teacher) return sendError(res, 'Student not found', 404);
+      const cls = await prisma.class.findFirst({
+        where: { id: student.classId, OR: [{ teacherId: teacher.id }, { timetable: { some: { teacherId: teacher.id } } }] },
+        select: {
+          teacherId: true,
+          timetable: { where: { teacherId: teacher.id }, select: { subjectId: true } },
+        },
+      });
+      if (!cls) return sendError(res, 'Student not found', 404);
+      if (cls.teacherId !== teacher.id) teacherSubjectIds = [...new Set(cls.timetable.map(slot => slot.subjectId))];
+    }
     const results = await prisma.examResult.findMany({
-      where: { studentId: studentId as string },
+      where: {
+        studentId: studentId as string,
+        ...(teacherSubjectIds ? { exam: { subjectId: { in: teacherSubjectIds } } } : {}),
+      },
       include: { exam: { include: { subject: true } } },
       orderBy: { createdAt: 'desc' },
     });
