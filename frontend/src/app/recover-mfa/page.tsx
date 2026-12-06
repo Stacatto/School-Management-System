@@ -32,7 +32,7 @@ export default function RecoverMfaPage() {
         {sent ? (
           <div className="mt-5 space-y-4">
             <p role="status" className="text-sm leading-6 text-gray-600">
-              If that email belongs to an account with two-factor authentication, we’ve sent a recovery link. It expires in 15 minutes.
+              If the account is eligible, we’ll email a recovery link that expires in 15 minutes. Check your inbox and spam folder; if it doesn’t arrive, contact your school administrator.
             </p>
             <Link href="/login" className="inline-flex font-semibold text-primary-600 hover:underline">Back to sign in</Link>
           </div>
