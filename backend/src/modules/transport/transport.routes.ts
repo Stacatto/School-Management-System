@@ -6,10 +6,10 @@ import { authorize } from '../../middleware/rbac';
 const router = Router();
 router.use(authenticate);
 
-router.get('/', ctrl.listRoutes);
+router.get('/', authorize('ADMIN'), ctrl.listRoutes);
 router.post('/', authorize('ADMIN'), ctrl.createRoute);
 router.put('/:id', authorize('ADMIN'), ctrl.updateRoute);
-router.get('/routes', ctrl.listRoutes);
+router.get('/routes', authorize('ADMIN'), ctrl.listRoutes);
 router.post('/routes', authorize('ADMIN'), ctrl.createRoute);
 router.put('/routes/:id', authorize('ADMIN'), ctrl.updateRoute);
 router.get('/students/unassigned', authorize('ADMIN'), ctrl.listUnassignedStudents);
