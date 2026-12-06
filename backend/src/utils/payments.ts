@@ -62,6 +62,7 @@ export async function initFlutterwavePayment(opts: {
   txRef: string;
   redirectUrl: string;
   meta?: Record<string, string>;
+  sessionDuration?: number;
 }) {
   const res = await axios.post(
     `${FW_BASE}/payments`,
@@ -72,6 +73,7 @@ export async function initFlutterwavePayment(opts: {
       redirect_url: opts.redirectUrl,
       customer: { email: opts.email, name: opts.name, phonenumber: opts.phone },
       meta: opts.meta,
+      session_duration: opts.sessionDuration,
       customizations: { title: 'School Fee Payment', logo: process.env.SCHOOL_LOGO_URL },
     },
     { headers: { Authorization: `Bearer ${FW_KEY}` } }
@@ -84,4 +86,12 @@ export async function verifyFlutterwavePayment(transactionId: string) {
     headers: { Authorization: `Bearer ${FW_KEY}` },
   });
   return res.data.data; // { status: 'successful' | 'failed', ... }
+}
+
+export async function verifyFlutterwavePaymentByReference(txRef: string) {
+  const res = await axios.get(`${FW_BASE}/transactions/verify_by_reference`, {
+    params: { tx_ref: txRef },
+    headers: { Authorization: `Bearer ${FW_KEY}` },
+  });
+  return res.data.data;
 }

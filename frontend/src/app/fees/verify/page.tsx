@@ -25,12 +25,11 @@ export default function FeePaymentVerificationPage() {
     const callbackParams = params as URLSearchParams;
     started.current = true;
 
-    if (cancelled) {
-      setResult({ state: 'cancelled', message: 'Checkout was cancelled. No fee balance was changed.' });
-      return;
-    }
-
     async function verify() {
+      if (cancelled && provider !== 'flutterwave') {
+        setResult({ state: 'cancelled', message: 'Checkout was cancelled. No fee balance was changed.' });
+        return;
+      }
       try {
         if (provider === 'paypal') {
           const orderId = callbackParams.get('token');
@@ -38,8 +37,30 @@ export default function FeePaymentVerificationPage() {
           await api.post('/fees/payments/paypal/capture', { orderId });
         } else if (provider === 'flutterwave') {
           const transactionId = callbackParams.get('transaction_id') || callbackParams.get('transactionId');
-          if (!transactionId) throw new Error('Flutterwave did not return a transaction reference.');
-          await api.get('/fees/payments/flutterwave/verify', { params: { transactionId } });
+          const txRef = callbackParams.get('tx_ref') || callbackParams.get('txRef');
+          if (!transactionId && !txRef) {
+            if (cancelled) {
+              setResult({ state: 'cancelled', message: 'Checkout was cancelled. No fee balance was changed.' });
+              return;
+            }
+            throw new Error('Flutterwave did not return a transaction reference.');
+          }
+          const response = await api.get('/fees/payments/flutterwave/verify', {
+            params: transactionId ? { transactionId, txRef } : { txRef },
+          });
+          const paymentStatus = response.data.data?.status;
+          if (paymentStatus === 'PAID') {
+            setResult({ state: 'success', message: 'Payment verified. Your child’s fee balance has been updated.' });
+            return;
+          }
+          if (paymentStatus === 'FAILED' || cancelled) {
+            setResult({ state: 'cancelled', message: 'Checkout was not completed. No fee balance was changed.' });
+            return;
+          }
+          if (paymentStatus !== 'PAID') {
+            setResult({ state: 'error', message: 'Payment is still processing. Your fee balance has not changed yet; check the fee account again shortly.' });
+            return;
+          }
         } else {
           throw new Error('Payment provider was not recognized.');
         }
