@@ -108,8 +108,8 @@ export async function getOne(req: AuthRequest, res: Response, next: NextFunction
 export async function update(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     if (req.user!.role === 'TEACHER') {
-      const existing = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { classId: true } });
-      if (!existing || !(await canManageClass(req.user!.id, existing.classId))) return sendError(res, 'Assignment not found', 404);
+      const existing = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { classId: true, subjectId: true } });
+      if (!existing || !(await canManageClass(req.user!.id, existing.classId, existing.subjectId))) return sendError(res, 'Assignment not found', 404);
     }
     const invalid = await validateAssignment(req.body, req.user!.id);
     if (invalid) return sendError(res, invalid, 400);
@@ -125,8 +125,8 @@ export async function update(req: AuthRequest, res: Response, next: NextFunction
 export async function remove(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     if (req.user!.role === 'TEACHER') {
-      const assignment = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { classId: true } });
-      if (!assignment || !(await canManageClass(req.user!.id, assignment.classId))) return sendError(res, 'Assignment not found', 404);
+      const assignment = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { classId: true, subjectId: true } });
+      if (!assignment || !(await canManageClass(req.user!.id, assignment.classId, assignment.subjectId))) return sendError(res, 'Assignment not found', 404);
     }
     await prisma.assignment.delete({ where: { id: req.params.id } });
     return sendSuccess(res, null, 'Assignment deleted');
@@ -154,6 +154,13 @@ export async function submit(req: AuthRequest, res: Response, next: NextFunction
 
 export async function listSubmissions(req: AuthRequest, res: Response, next: NextFunction) {
   try {
+    const reference = await prisma.assignment.findUnique({
+      where: { id: req.params.id },
+      select: { classId: true, subjectId: true },
+    });
+    if (!reference) return sendError(res, 'Assignment not found', 404);
+    if (req.user!.role === 'TEACHER' && !(await canManageClass(req.user!.id, reference.classId, reference.subjectId))) return sendError(res, 'Assignment not found', 404);
+
     const assignment = await prisma.assignment.findUniqueOrThrow({
       where: { id: req.params.id },
       include: {
@@ -168,7 +175,6 @@ export async function listSubmissions(req: AuthRequest, res: Response, next: Nex
         },
       },
     });
-    if (req.user!.role === 'TEACHER' && !(await canManageClass(req.user!.id, assignment.classId))) return sendError(res, 'Assignment not found', 404);
 
     const submittedIds = new Set(assignment.submissions.map(s => s.studentId));
     const allStudents = assignment.class?.students ?? [];
@@ -190,9 +196,9 @@ export async function listSubmissions(req: AuthRequest, res: Response, next: Nex
 export async function gradeSubmission(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const score = Number(req.body.score);
-    const assignment = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { id: true, totalPoints: true, classId: true } });
+    const assignment = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { id: true, totalPoints: true, classId: true, subjectId: true } });
     if (!assignment) return sendError(res, 'Assignment not found', 404);
-    if (req.user!.role === 'TEACHER' && !(await canManageClass(req.user!.id, assignment.classId))) return sendError(res, 'Assignment not found', 404);
+    if (req.user!.role === 'TEACHER' && !(await canManageClass(req.user!.id, assignment.classId, assignment.subjectId))) return sendError(res, 'Assignment not found', 404);
     if (!Number.isFinite(score) || score < 0 || score > assignment.totalPoints) return sendError(res, `Score must be between 0 and ${assignment.totalPoints}`, 400);
     const submissionExists = await prisma.assignmentSubmission.findFirst({ where: { id: req.params.subId, assignmentId: assignment.id }, select: { id: true } });
     if (!submissionExists) return sendError(res, 'Submission not found for this assignment', 404);

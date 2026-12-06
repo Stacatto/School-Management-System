@@ -80,8 +80,8 @@ export async function getOne(req: AuthRequest, res: Response, next: NextFunction
 export async function update(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     if (req.user!.role === 'TEACHER') {
-      const existing = await prisma.exam.findUnique({ where: { id: req.params.id }, select: { classId: true } });
-      if (!existing || !(await teacherCanTeach(req.user!.id, existing.classId))) return sendError(res, 'Exam not found', 404);
+      const existing = await prisma.exam.findUnique({ where: { id: req.params.id }, select: { classId: true, subjectId: true } });
+      if (!existing || !(await teacherCanTeach(req.user!.id, existing.classId, existing.subjectId))) return sendError(res, 'Exam not found', 404);
     }
     const invalid = await validateExam(req.body, req.user!.id);
     if (invalid) return sendError(res, invalid, 400);
@@ -102,9 +102,9 @@ export async function addResults(req: AuthRequest, res: Response, next: NextFunc
     // req.body.results = [{ studentId, score, grade, remarks }]
     const { results } = req.body;
     if (!Array.isArray(results) || results.length === 0 || results.length > 1000) return sendError(res, 'Add at least one student result', 400);
-    const exam = await prisma.exam.findUnique({ where: { id: req.params.id }, select: { id: true, title: true, classId: true, totalMarks: true } });
+    const exam = await prisma.exam.findUnique({ where: { id: req.params.id }, select: { id: true, title: true, classId: true, subjectId: true, totalMarks: true } });
     if (!exam) return sendError(res, 'Exam not found', 404);
-    if (req.user!.role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, exam.classId))) return sendError(res, 'You cannot enter results for this class', 403);
+    if (req.user!.role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, exam.classId, exam.subjectId))) return sendError(res, 'You cannot enter results for this class and subject', 403);
     const uniqueResults = [...new Map(results.map((result: any) => [result.studentId, result])).values()];
     if (uniqueResults.some((result: any) => typeof result.studentId !== 'string' || !Number.isFinite(Number(result.score)) || Number(result.score) < 0 || Number(result.score) > exam.totalMarks)) {
       return sendError(res, `Each score must be between 0 and ${exam.totalMarks}`, 400);
@@ -128,9 +128,9 @@ export async function addResults(req: AuthRequest, res: Response, next: NextFunc
 
 export async function getResults(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    const exam = await prisma.exam.findUnique({ where: { id: req.params.id }, select: { classId: true } });
+    const exam = await prisma.exam.findUnique({ where: { id: req.params.id }, select: { classId: true, subjectId: true } });
     if (!exam) return sendError(res, 'Exam not found', 404);
-    if (req.user!.role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, exam.classId))) return sendError(res, 'Exam not found', 404);
+    if (req.user!.role === 'TEACHER' && !(await teacherCanTeach(req.user!.id, exam.classId, exam.subjectId))) return sendError(res, 'Exam not found', 404);
     const results = await prisma.examResult.findMany({
       where: { examId: req.params.id },
       include: { student: { include: { user: { select: { name: true } } } } },
