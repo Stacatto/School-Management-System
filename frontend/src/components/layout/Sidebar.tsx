@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuthStore } from '@/store/authStore';
+import { signOut } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard, Users, GraduationCap, BookOpen, CalendarDays,
@@ -94,7 +95,7 @@ const ROLE_META: Record<string, { label: string; color: string; bg: string }> = 
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { user, clearAuth } = useAuthStore();
+  const { user } = useAuthStore();
   const [collapsed, setCollapsed] = useState(false);
 
   const role = user?.role || '';
@@ -214,7 +215,7 @@ export function Sidebar() {
             <div className="w-9 h-9 rounded-xl bg-primary-100 flex items-center justify-center text-sm font-bold text-primary-700">
               {user?.name?.[0]?.toUpperCase()}
             </div>
-            <button onClick={clearAuth} className="p-2 rounded-xl text-red-400 hover:bg-red-50 transition-colors">
+            <button onClick={() => { void signOut(); }} className="p-2 rounded-xl text-red-400 hover:bg-red-50 transition-colors">
               <LogOut className="w-4 h-4" />
             </button>
           </div>
@@ -233,7 +234,7 @@ export function Sidebar() {
               <ChevronRight className="w-3.5 h-3.5 text-slate-300 flex-shrink-0" />
             </div>
             <button
-              onClick={clearAuth}
+              onClick={() => { void signOut(); }}
               className="flex items-center gap-2.5 w-full px-3 py-2 rounded-xl text-sm text-slate-500 hover:bg-red-50 hover:text-red-600 transition-all duration-150 mt-1"
             >
               <LogOut className="w-4 h-4" />

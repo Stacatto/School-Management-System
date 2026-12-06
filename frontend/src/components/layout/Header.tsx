@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Bell, Search, Settings, LogOut, ChevronRight, Check, X } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationsAPI } from '@/lib/api';
+import { signOut } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 import { cn } from '@/lib/utils';
 import { formatDate } from '@/lib/utils';
@@ -115,7 +116,7 @@ function NotificationPanel({ onClose }: { onClose: () => void }) {
 }
 
 function UserMenu({ onClose }: { onClose: () => void }) {
-  const { user, clearAuth } = useAuthStore();
+  const { user } = useAuthStore();
   const roleMeta: Record<string, { color: string; bg: string }> = {
     ADMIN:   { color: 'text-violet-700', bg: 'bg-violet-50' },
     TEACHER: { color: 'text-blue-700',   bg: 'bg-blue-50'   },
@@ -148,7 +149,7 @@ function UserMenu({ onClose }: { onClose: () => void }) {
           className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-50 hover:text-gray-900 transition-colors">
           <Settings className="w-4 h-4 text-gray-400" /> Settings
         </Link>
-        <button onClick={() => { clearAuth(); onClose(); }}
+        <button onClick={() => { void signOut(); onClose(); }}
           className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors">
           <LogOut className="w-4 h-4" /> Sign out
         </button>
