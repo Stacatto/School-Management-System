@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -66,6 +66,19 @@ export default function LoginPage() {
   const { register, handleSubmit, formState: { errors }, reset } = useForm<FormData>({
     resolver: zodResolver(schema),
   });
+
+  useEffect(() => {
+    const clearLoginFields = () => {
+      reset({ email: '', password: '' });
+      setMfaRequired(false);
+      setMfaCode('');
+      setMfaError('');
+    };
+
+    clearLoginFields();
+    window.addEventListener('pageshow', clearLoginFields);
+    return () => window.removeEventListener('pageshow', clearLoginFields);
+  }, [reset]);
 
   const switchRole = (r: LoginRole) => {
     setRole(r);
@@ -214,7 +227,7 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+            <form onSubmit={handleSubmit(onSubmit)} autoComplete="off" className="space-y-5">
               <div>
                 <label className="label">
                   {role === 'STUDENT' ? 'Student Email ID' : role === 'ADMIN' ? 'Admin Email ID' : 'Teacher Email ID'}
@@ -224,7 +237,7 @@ export default function LoginPage() {
                   type="email"
                   className={`input focus-visible:ring-2 ${cfg.ring}`}
                   placeholder={`Enter your username`}
-                  autoComplete="email"
+                  autoComplete="off"
                 />
                 {errors.email && <p className="text-red-500 text-xs mt-1">{errors.email.message}</p>}
               </div>
@@ -240,7 +253,7 @@ export default function LoginPage() {
                     type={showPass ? 'text' : 'password'}
                     className={`input pr-10 focus-visible:ring-2 ${cfg.ring}`}
                     placeholder="Enter your password"
-                    autoComplete="current-password"
+                    autoComplete="off"
                   />
                   <button type="button" onClick={() => setShowPass(!showPass)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
