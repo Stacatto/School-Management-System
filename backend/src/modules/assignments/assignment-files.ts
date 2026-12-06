@@ -147,7 +147,7 @@ export const assignmentSubmissionUpload: RequestHandler = (req, res, next) => {
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: MAX_ASSIGNMENT_FILE_SIZE, files: 1, fields: 1, fieldSize: 10000, parts: 2 },
-    fileFilter: (_req, file, callback) => {
+    fileFilter: (_req, file, callback: (error: Error | null, acceptFile?: boolean) => void) => {
       if (!allowedFile(file)) return callback(new UnsupportedAssignmentFileTypeError('Unsupported assignment file type'), false);
       callback(null, true);
     },
@@ -305,7 +305,8 @@ export async function deleteAssignmentFile(key: string) {
 export async function getAssignmentFile(key: string): Promise<{ stream: Readable; fileName?: string }> {
   if (!isPrivateAssignmentFileKey(key)) throw new AssignmentFileError('Assignment file not found', 404);
   const response = await s3Request('GET', key);
-  const encodedName = response?.headers?.['x-amz-meta-original-name'];
+  if (!response) throw new AssignmentFileError('Uploaded file is temporarily unavailable', 503);
+  const encodedName = response.headers?.['x-amz-meta-original-name'];
   let fileName: string | undefined;
   if (typeof encodedName === 'string') {
     try { fileName = sanitizeAssignmentFilename(decodeURIComponent(encodedName)); } catch { /* use generic name */ }
