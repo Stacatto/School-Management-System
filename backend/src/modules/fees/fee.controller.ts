@@ -486,7 +486,7 @@ export async function verifyFlutterwave(req: AuthRequest, res: Response, next: N
         }
         return sendSuccess(res, { status: 'FAILED' }, 'Flutterwave did not complete this payment');
       }
-      return sendError(res, 'Payment is still processing. Your fee balance has not changed.', 202);
+      return sendSuccess(res, { status: 'PENDING' }, 'Payment is still processing');
     }
 
     if (
