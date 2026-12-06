@@ -107,9 +107,19 @@ export async function getOne(req: AuthRequest, res: Response, next: NextFunction
 
 export async function update(req: AuthRequest, res: Response, next: NextFunction) {
   try {
-    if (req.user!.role === 'TEACHER') {
-      const existing = await prisma.assignment.findUnique({ where: { id: req.params.id }, select: { classId: true, subjectId: true } });
-      if (!existing || !(await canManageClass(req.user!.id, existing.classId, existing.subjectId))) return sendError(res, 'Assignment not found', 404);
+    const existing = await prisma.assignment.findUnique({
+      where: { id: req.params.id },
+      select: { classId: true, subjectId: true },
+    });
+    if (!existing) return sendError(res, 'Assignment not found', 404);
+    if (req.user!.role === 'TEACHER' && !(await canManageClass(req.user!.id, existing.classId, existing.subjectId))) {
+      return sendError(res, 'Assignment not found', 404);
+    }
+    if (existing.classId !== req.body.classId || existing.subjectId !== req.body.subjectId) {
+      const submissionCount = await prisma.assignmentSubmission.count({ where: { assignmentId: req.params.id } });
+      if (submissionCount > 0) {
+        return sendError(res, 'This assignment already has student work. Create a new assignment to change its class or subject.', 409);
+      }
     }
     const invalid = await validateAssignment(req.body, req.user!.id);
     if (invalid) return sendError(res, invalid, 400);
